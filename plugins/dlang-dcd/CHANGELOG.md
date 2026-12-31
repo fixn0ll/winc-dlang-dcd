@@ -7,7 +7,7 @@
 - Changed `autoDownloadDcd` default to `false` so external tools are only downloaded on explicit user action or opt-in.
 - Switched Windows binary paths to `${plugin:dir}/.winc-bin/winc-dlang-plugin.exe` and Unix paths to `${plugin:dir}/.winc-bin/winc-dlang-plugin`.
 - Allowed `selectReleaseAsset` on Windows ARM64 to use upstream `windows-x86_64` DCD and `serve-d` releases (via Windows 11 ARM64 emulation).
-- Added structured `process` permissions and full Data, Files, and Network documentation in `README.md`.
+- Documented full Data, Files, and Network details in `README.md` (keeping `"process"` permission as required by Winc for shell LSP install commands and the `lldb` debug adapter).
 
 ## 0.3.0
 

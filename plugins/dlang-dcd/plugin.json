@@ -20,14 +20,7 @@
     "snippets"
   ],
   "permissions": [
-    {
-      "kind": "process",
-      "command": "${plugin:dir}/.winc-bin/winc-dlang-plugin"
-    },
-    {
-      "kind": "process",
-      "command": "${plugin:dir}/.winc-bin/winc-dlang-plugin.exe"
-    }
+    "process"
   ],
   "main": {
     "command": {
