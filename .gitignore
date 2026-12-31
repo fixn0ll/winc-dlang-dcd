@@ -1,4 +1,6 @@
-bin/*
+bin/
+.winc-bin/
+dist/
 *.exe
 *.obj
 *.pdb

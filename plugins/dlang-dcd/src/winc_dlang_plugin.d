@@ -57,7 +57,7 @@ else
 
 enum string DCD_RELEASES_API = "https://api.github.com/repos/dlang-community/DCD/releases/latest";
 enum string SERVED_RELEASES_API = "https://api.github.com/repos/Pure-D/serve-d/releases/latest";
-enum string USER_AGENT = "winc-dlang-dcd/0.3.0";
+enum string USER_AGENT = "winc-dlang-dcd/0.4.0";
 
 // ponytail: DCD v0.19.6 (and master) has four Windows LSP bugs:
 //   1. jsonrpc.d mixes fgetc() in _O_TEXT mode with stdin.rawRead() which flips
@@ -1068,7 +1068,8 @@ private JSONValue selectReleaseAsset(JSONValue assets, string osName, string arc
     {
         if (os == "windows")
         {
-            if (arch != "x86_64")
+            // Upstream DCD does not ship windows-arm64 archives yet; x86_64 runs under Windows 11 Prism emulation.
+            if (arch != "x86_64" && arch != "aarch64")
                 return JSONValue(null);
             suffix = "-windows-x86_64.zip";
         }
@@ -1083,7 +1084,7 @@ private JSONValue selectReleaseAsset(JSONValue assets, string osName, string arc
     {
         if (os == "windows")
         {
-            if (arch != "x86_64")
+            if (arch != "x86_64" && arch != "aarch64")
                 return JSONValue(null);
             suffix = "-windows-x86_64.zip";
         }
@@ -2801,7 +2802,7 @@ private void dubInitProject(string targetDir, bool gitExclude, void function(str
 
 private __gshared Mutex g_sendMutex;
 private __gshared Mutex g_stateMutex;
-private __gshared bool g_autoDownloadDcd = true;
+private __gshared bool g_autoDownloadDcd = false;
 private __gshared bool g_autoConfigureProject = true;
 private __gshared bool g_autoGitExcludeWinc = true;
 private __gshared string g_compiler = "dmd";
@@ -3192,7 +3193,8 @@ private int runSelfTest()
     assert(selectReleaseAsset(dcdAssets, "linux", "aarch64", "dcd")["name"].str == "dcd-v0.19.6-linux-aarch64.tar.gz");
     assert(selectReleaseAsset(dcdAssets, "darwin", "arm64", "dcd")["name"].str == "dcd-v0.19.6-osx-aarch64.tar.gz");
     assert(selectReleaseAsset(dcdAssets, "darwin", "x86_64", "dcd")["name"].str == "dcd-v0.19.6-osx-x86_64.tar.gz");
-    assert(selectReleaseAsset(dcdAssets, "windows", "arm64", "dcd").type == JSONType.null_);
+    assert(selectReleaseAsset(dcdAssets, "windows", "arm64", "dcd")["name"].str == "dcd-v0.19.6-windows-x86_64.zip");
+    assert(selectReleaseAsset(dcdAssets, "freebsd", "riscv64", "dcd").type == JSONType.null_);
 
     auto servedAssets = parseJSON(`[
         {"name":"serve-d_0.9.1-windows-x86_64.zip","browser_download_url":"https://e/sw.zip"},

@@ -2,7 +2,7 @@
   "plugin.name": "D (DCD LSP)",
   "plugin.description": "Нативный D2-плагин для Winc: DCD LSP (с Windows-прокси) и опциональный serve-d, dfmt, dscanner, lldb, сниппеты, rdmd и живая автонастройка DUB.",
   "setting.autoDownloadDcd.title": "Автозагрузка DCD",
-  "setting.autoDownloadDcd.description": "Автоматически скачивать последние версии dcd-server и dcd-client с GitHub Releases в ~/.local/bin, если они не найдены.",
+  "setting.autoDownloadDcd.description": "Выключено по умолчанию. Если включено, автоматически скачивает последние dcd-server и dcd-client с GitHub Releases в ~/.local/bin при их отсутствии. Иначе используйте кнопку установки Winc или палитру команд.",
   "setting.autoConfigureProject.title": "Автонастройка проектов D/DUB",
   "setting.autoConfigureProject.description": "Автоматически записывать importPaths из DUB, dscanner и dfmt в .winc/config.json и следить за изменениями DUB-манифестов.",
   "setting.autoGitExcludeWinc.title": "Скрывать .winc/ в Git локально",

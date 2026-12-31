@@ -5,9 +5,14 @@
   "license": "MIT",
   "id": "fixn0ll.dlang-dcd",
   "name": "%plugin.name%",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "winc": ">=0.4.0",
   "description": "%plugin.description%",
+  "platforms": [
+    "macos",
+    "linux",
+    "windows"
+  ],
   "categories": [
     "languages",
     "formatters",
@@ -15,14 +20,26 @@
     "snippets"
   ],
   "permissions": [
-    "process"
+    {
+      "kind": "process",
+      "command": "${plugin:dir}/.winc-bin/winc-dlang-plugin"
+    },
+    {
+      "kind": "process",
+      "command": "${plugin:dir}/.winc-bin/winc-dlang-plugin.exe"
+    }
   ],
   "main": {
     "command": {
-      "windows": "${plugin:dir}/bin/winc-dlang-plugin.exe",
-      "linux": "${plugin:dir}/bin/winc-dlang-plugin-linux",
-      "macos": "${plugin:dir}/bin/winc-dlang-plugin-macos"
+      "windows": "${plugin:dir}/.winc-bin/winc-dlang-plugin.exe",
+      "linux": "${plugin:dir}/.winc-bin/winc-dlang-plugin",
+      "macos": "${plugin:dir}/.winc-bin/winc-dlang-plugin"
     },
+    "platforms": [
+      "macos",
+      "linux",
+      "windows"
+    ],
     "files": [
       "src/winc_dlang_plugin.d"
     ],
@@ -34,7 +51,39 @@
       "dub.selections.json",
       "dscanner.ini",
       ".dscanner.ini"
-    ]
+    ],
+    "binaries": {
+      "macos-arm64": {
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.0/winc-dlang-plugin-macos-arm64.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size": 1
+      },
+      "macos-x64": {
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.0/winc-dlang-plugin-macos-x64.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size": 1
+      },
+      "linux-arm64": {
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.0/winc-dlang-plugin-linux-arm64.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size": 1
+      },
+      "linux-x64": {
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.0/winc-dlang-plugin-linux-x64.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size": 1
+      },
+      "windows-arm64": {
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.0/winc-dlang-plugin-windows-arm64.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size": 1
+      },
+      "windows-x64": {
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.0/winc-dlang-plugin-windows-x64.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size": 1
+      }
+    }
   },
   "problemPatterns": {
     "dmd": [
@@ -62,7 +111,7 @@
         "title": "%setting.autoDownloadDcd.title%",
         "description": "%setting.autoDownloadDcd.description%",
         "type": "boolean",
-        "default": true
+        "default": false
       },
       {
         "key": "autoConfigureProject",
@@ -133,11 +182,11 @@
         "install": [
           {
             "via": "powershell",
-            "command": "powershell -NoProfile -NonInteractive -Command \"$p=Join-Path $env:APPDATA 'winc\\plugins\\fixn0ll.dlang-dcd\\bin\\winc-dlang-plugin.exe'; if (Test-Path $p) { & $p --install-dcd --force } else { Write-Error 'Plugin binary not found'; exit 1 }\""
+            "command": "powershell -NoProfile -NonInteractive -Command \"$p=Join-Path $env:APPDATA 'winc\\plugins\\fixn0ll.dlang-dcd\\.winc-bin\\winc-dlang-plugin.exe'; if (Test-Path $p) { & $p --install-dcd --force } else { Write-Error 'Plugin binary not found'; exit 1 }\""
           },
           {
             "via": "sh",
-            "command": "sh -c 'for p in \"$HOME/.config/winc/plugins/fixn0ll.dlang-dcd/bin/winc-dlang-plugin-linux\" \"$HOME/Library/Application Support/winc/plugins/fixn0ll.dlang-dcd/bin/winc-dlang-plugin-macos\"; do if [ -x \"$p\" ]; then exec \"$p\" --install-dcd --force; fi; done; echo \"Plugin binary not found\" >&2; exit 1'"
+            "command": "sh -c 'for p in \"$HOME/.config/winc/plugins/fixn0ll.dlang-dcd/.winc-bin/winc-dlang-plugin\" \"$HOME/Library/Application Support/winc/plugins/fixn0ll.dlang-dcd/.winc-bin/winc-dlang-plugin\"; do if [ -x \"$p\" ]; then exec \"$p\" --install-dcd --force; fi; done; echo \"Plugin binary not found\" >&2; exit 1'"
           }
         ]
       },
@@ -161,11 +210,11 @@
         "install": [
           {
             "via": "powershell",
-            "command": "powershell -NoProfile -NonInteractive -Command \"$p=Join-Path $env:APPDATA 'winc\\plugins\\fixn0ll.dlang-dcd\\bin\\winc-dlang-plugin.exe'; if (Test-Path $p) { & $p --install-serve-d --force } else { Write-Error 'Plugin binary not found'; exit 1 }\""
+            "command": "powershell -NoProfile -NonInteractive -Command \"$p=Join-Path $env:APPDATA 'winc\\plugins\\fixn0ll.dlang-dcd\\.winc-bin\\winc-dlang-plugin.exe'; if (Test-Path $p) { & $p --install-serve-d --force } else { Write-Error 'Plugin binary not found'; exit 1 }\""
           },
           {
             "via": "sh",
-            "command": "sh -c 'for p in \"$HOME/.config/winc/plugins/fixn0ll.dlang-dcd/bin/winc-dlang-plugin-linux\" \"$HOME/Library/Application Support/winc/plugins/fixn0ll.dlang-dcd/bin/winc-dlang-plugin-macos\"; do if [ -x \"$p\" ]; then exec \"$p\" --install-serve-d --force; fi; done; echo \"Plugin binary not found\" >&2; exit 1'"
+            "command": "sh -c 'for p in \"$HOME/.config/winc/plugins/fixn0ll.dlang-dcd/.winc-bin/winc-dlang-plugin\" \"$HOME/Library/Application Support/winc/plugins/fixn0ll.dlang-dcd/.winc-bin/winc-dlang-plugin\"; do if [ -x \"$p\" ]; then exec \"$p\" --install-serve-d --force; fi; done; echo \"Plugin binary not found\" >&2; exit 1'"
           }
         ]
       }
@@ -218,9 +267,9 @@
         "title": "%command.run%",
         "shell": false,
         "command": {
-          "windows": "${plugin:dir}/bin/winc-dlang-plugin.exe",
-          "linux": "${plugin:dir}/bin/winc-dlang-plugin-linux",
-          "macos": "${plugin:dir}/bin/winc-dlang-plugin-macos"
+          "windows": "${plugin:dir}/.winc-bin/winc-dlang-plugin.exe",
+          "linux": "${plugin:dir}/.winc-bin/winc-dlang-plugin",
+          "macos": "${plugin:dir}/.winc-bin/winc-dlang-plugin"
         },
         "args": [
           "--run",
@@ -263,9 +312,9 @@
         "title": "%command.dubBuild%",
         "shell": false,
         "command": {
-          "windows": "${plugin:dir}/bin/winc-dlang-plugin.exe",
-          "linux": "${plugin:dir}/bin/winc-dlang-plugin-linux",
-          "macos": "${plugin:dir}/bin/winc-dlang-plugin-macos"
+          "windows": "${plugin:dir}/.winc-bin/winc-dlang-plugin.exe",
+          "linux": "${plugin:dir}/.winc-bin/winc-dlang-plugin",
+          "macos": "${plugin:dir}/.winc-bin/winc-dlang-plugin"
         },
         "args": [
           "--dub",
@@ -293,9 +342,9 @@
         "title": "%command.dubTest%",
         "shell": false,
         "command": {
-          "windows": "${plugin:dir}/bin/winc-dlang-plugin.exe",
-          "linux": "${plugin:dir}/bin/winc-dlang-plugin-linux",
-          "macos": "${plugin:dir}/bin/winc-dlang-plugin-macos"
+          "windows": "${plugin:dir}/.winc-bin/winc-dlang-plugin.exe",
+          "linux": "${plugin:dir}/.winc-bin/winc-dlang-plugin",
+          "macos": "${plugin:dir}/.winc-bin/winc-dlang-plugin"
         },
         "args": [
           "--dub",
@@ -323,9 +372,9 @@
         "title": "%command.dubRun%",
         "shell": false,
         "command": {
-          "windows": "${plugin:dir}/bin/winc-dlang-plugin.exe",
-          "linux": "${plugin:dir}/bin/winc-dlang-plugin-linux",
-          "macos": "${plugin:dir}/bin/winc-dlang-plugin-macos"
+          "windows": "${plugin:dir}/.winc-bin/winc-dlang-plugin.exe",
+          "linux": "${plugin:dir}/.winc-bin/winc-dlang-plugin",
+          "macos": "${plugin:dir}/.winc-bin/winc-dlang-plugin"
         },
         "args": [
           "--dub",
@@ -353,9 +402,9 @@
         "title": "%command.dubClean%",
         "shell": false,
         "command": {
-          "windows": "${plugin:dir}/bin/winc-dlang-plugin.exe",
-          "linux": "${plugin:dir}/bin/winc-dlang-plugin-linux",
-          "macos": "${plugin:dir}/bin/winc-dlang-plugin-macos"
+          "windows": "${plugin:dir}/.winc-bin/winc-dlang-plugin.exe",
+          "linux": "${plugin:dir}/.winc-bin/winc-dlang-plugin",
+          "macos": "${plugin:dir}/.winc-bin/winc-dlang-plugin"
         },
         "args": [
           "--dub",
@@ -376,9 +425,9 @@
         "title": "%command.dubInit%",
         "shell": false,
         "command": {
-          "windows": "${plugin:dir}/bin/winc-dlang-plugin.exe",
-          "linux": "${plugin:dir}/bin/winc-dlang-plugin-linux",
-          "macos": "${plugin:dir}/bin/winc-dlang-plugin-macos"
+          "windows": "${plugin:dir}/.winc-bin/winc-dlang-plugin.exe",
+          "linux": "${plugin:dir}/.winc-bin/winc-dlang-plugin",
+          "macos": "${plugin:dir}/.winc-bin/winc-dlang-plugin"
         },
         "args": [
           "--dub-init",
@@ -396,9 +445,9 @@
         "title": "%command.setupProject%",
         "shell": false,
         "command": {
-          "windows": "${plugin:dir}/bin/winc-dlang-plugin.exe",
-          "linux": "${plugin:dir}/bin/winc-dlang-plugin-linux",
-          "macos": "${plugin:dir}/bin/winc-dlang-plugin-macos"
+          "windows": "${plugin:dir}/.winc-bin/winc-dlang-plugin.exe",
+          "linux": "${plugin:dir}/.winc-bin/winc-dlang-plugin",
+          "macos": "${plugin:dir}/.winc-bin/winc-dlang-plugin"
         },
         "args": [
           "--setup",
@@ -417,9 +466,9 @@
         "title": "%command.installDcd%",
         "shell": false,
         "command": {
-          "windows": "${plugin:dir}/bin/winc-dlang-plugin.exe",
-          "linux": "${plugin:dir}/bin/winc-dlang-plugin-linux",
-          "macos": "${plugin:dir}/bin/winc-dlang-plugin-macos"
+          "windows": "${plugin:dir}/.winc-bin/winc-dlang-plugin.exe",
+          "linux": "${plugin:dir}/.winc-bin/winc-dlang-plugin",
+          "macos": "${plugin:dir}/.winc-bin/winc-dlang-plugin"
         },
         "args": [
           "--install-dcd",
@@ -432,9 +481,9 @@
         "title": "%command.installServeD%",
         "shell": false,
         "command": {
-          "windows": "${plugin:dir}/bin/winc-dlang-plugin.exe",
-          "linux": "${plugin:dir}/bin/winc-dlang-plugin-linux",
-          "macos": "${plugin:dir}/bin/winc-dlang-plugin-macos"
+          "windows": "${plugin:dir}/.winc-bin/winc-dlang-plugin.exe",
+          "linux": "${plugin:dir}/.winc-bin/winc-dlang-plugin",
+          "macos": "${plugin:dir}/.winc-bin/winc-dlang-plugin"
         },
         "args": [
           "--install-serve-d",
@@ -447,9 +496,9 @@
         "title": "%command.installTools%",
         "shell": false,
         "command": {
-          "windows": "${plugin:dir}/bin/winc-dlang-plugin.exe",
-          "linux": "${plugin:dir}/bin/winc-dlang-plugin-linux",
-          "macos": "${plugin:dir}/bin/winc-dlang-plugin-macos"
+          "windows": "${plugin:dir}/.winc-bin/winc-dlang-plugin.exe",
+          "linux": "${plugin:dir}/.winc-bin/winc-dlang-plugin",
+          "macos": "${plugin:dir}/.winc-bin/winc-dlang-plugin"
         },
         "args": [
           "--install-tools",
@@ -464,7 +513,7 @@
         "platforms": [
           "windows"
         ],
-        "command": "${plugin:dir}/bin/winc-dlang-plugin.exe",
+        "command": "${plugin:dir}/.winc-bin/winc-dlang-plugin.exe",
         "args": [
           "--reinstall-proxy"
         ],

@@ -1,0 +1,26 @@
+# Changelog
+
+## 0.4.0
+
+- Restructured repository into `plugins/dlang-dcd/` to match Winc Registry v1 rules.
+- Added `main.binaries` with prebuilt native binaries for all 6 targets (`windows-x64`, `windows-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`), built from source by GitHub Actions using LDC 1.43.0.
+- Changed `autoDownloadDcd` default to `false` so external tools are only downloaded on explicit user action or opt-in.
+- Switched Windows binary paths to `${plugin:dir}/.winc-bin/winc-dlang-plugin.exe` and Unix paths to `${plugin:dir}/.winc-bin/winc-dlang-plugin`.
+- Allowed `selectReleaseAsset` on Windows ARM64 to use upstream `windows-x86_64` DCD and `serve-d` releases (via Windows 11 ARM64 emulation).
+- Added structured `process` permissions and full Data, Files, and Network documentation in `README.md`.
+
+## 0.3.0
+
+- Added cross-platform support (Windows, Linux, macOS) with universal CI release packaging.
+- Added `dubConfiguration` (`--config`), `D: DUB Clean`, and compiler-aware `.winc/run.json` generation.
+- Added `D: Rebuild Windows DCD Proxy` and embedded proxy compile verification in `--self-test`.
+- Added Posix install steps for `dcd-server` and `serve-d` and `/etc/dmd.conf` fallback.
+
+## 0.2.3
+
+- Added `.dscanner.ini` discovery alongside `dscanner.ini` and manifest watching for both.
+
+## 0.2.2
+
+- Upgraded embedded Windows `dcd-server.exe` stdio proxy to fix DCD v0.19.6 framing, URI rewrite, `dscanner` spawning, and stdlib `-I` injection issues.
+- Added `--reinstall-proxy` and automatic proxy recompilation when the plugin binary is newer.
