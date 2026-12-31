@@ -57,7 +57,7 @@ else
 
 enum string DCD_RELEASES_API = "https://api.github.com/repos/dlang-community/DCD/releases/latest";
 enum string SERVED_RELEASES_API = "https://api.github.com/repos/Pure-D/serve-d/releases/latest";
-enum string USER_AGENT = "winc-dlang-dcd/0.2.3";
+enum string USER_AGENT = "winc-dlang-dcd/0.3.0";
 
 // ponytail: DCD v0.19.6 (and master) has four Windows LSP bugs:
 //   1. jsonrpc.d mixes fgetc() in _O_TEXT mode with stdin.rawRead() which flips
@@ -799,6 +799,7 @@ private void writeAtomic(string dest, const(ubyte)[] data, bool executable = fal
     write(tmp, data);
     version (Posix)
     {
+        import std.conv : octal;
         if (executable)
             setAttributes(tmp, getAttributes(tmp) | octal!755);
     }
@@ -1765,13 +1766,18 @@ private string[] detectStdlibImportPaths()
     {
         auto dmdDir = dmd.dirName;
         version (Windows)
-            auto confPath = buildPath(dmdDir, "sc.ini");
+            auto confPaths = [buildPath(dmdDir, "sc.ini")];
         else
-            auto confPath = buildPath(dmdDir, "dmd.conf");
-        if (exists(confPath) && isFile(confPath))
+            auto confPaths = [buildPath(dmdDir, "dmd.conf"), "/etc/dmd.conf"];
+        foreach (confPath; confPaths)
         {
-            foreach (p; parseDmdConfImports(confPath))
-                addDir(p);
+            if (exists(confPath) && isFile(confPath))
+            {
+                foreach (p; parseDmdConfImports(confPath))
+                    addDir(p);
+                if (outPaths.length)
+                    break;
+            }
         }
         if (!outPaths.length)
         {
@@ -2334,7 +2340,24 @@ private string[] collectImportPaths(string projectRoot)
     return collectProjectInfo(projectRoot).importPaths;
 }
 
-private bool ensureDebugRunJson(string projectRoot, DubProjectInfo info)
+private string buildDubCommandLine(string subcmd, string compiler, string dubConfig, bool skipRegistry)
+{
+    auto comp = compiler.strip().length ? compiler.strip() : "dmd";
+    auto line = "dub " ~ subcmd ~ " --compiler=" ~ comp;
+    auto cfg = dubConfig.strip();
+    if (cfg.length)
+        line ~= " --config=" ~ cfg;
+    if (skipRegistry)
+        line ~= " --skip-registry=all";
+    return line;
+}
+
+private bool ensureDebugRunJson(
+    string projectRoot,
+    DubProjectInfo info,
+    string compiler = "dmd",
+    string dubConfig = null,
+    bool skipRegistry = true)
 {
     auto tType = info.targetType.toLower();
     if (tType != "executable" && !(tType == "autodetect" && info.targetName.length))
@@ -2372,7 +2395,7 @@ private bool ensureDebugRunJson(string projectRoot, DubProjectInfo info)
     entry["name"] = JSONValue("Debug " ~ (info.packageName.length ? info.packageName : info.targetName));
     entry["type"] = JSONValue("lldb");
     entry["request"] = JSONValue("launch");
-    entry["build"] = JSONValue("dub build --compiler=dmd --skip-registry=all");
+    entry["build"] = JSONValue(buildDubCommandLine("build", compiler, dubConfig, skipRegistry));
     entry["program"] = JSONValue(relProgram);
     entry["cwd"] = JSONValue(relCwd);
 
@@ -2381,7 +2404,30 @@ private bool ensureDebugRunJson(string projectRoot, DubProjectInfo info)
     return true;
 }
 
-private int runSmart(string filePath, string compiler, bool skipRegistry)
+private int runDubCmd(string subcmd, string targetDir, string compiler, string dubConfig, bool skipRegistry)
+{
+    auto projectRoot = findDubProjectRoot(targetDir);
+    auto dubExe = whichExe("dub");
+    if (!dubExe.length)
+    {
+        stderr.writeln("Error: dub not found on PATH.");
+        return 1;
+    }
+
+    string[] cmd = [dubExe, subcmd];
+    if (subcmd != "clean")
+    {
+        cmd ~= "--compiler=" ~ (compiler.strip().length ? compiler.strip() : "dmd");
+        auto cfg = dubConfig.strip();
+        if (cfg.length)
+            cmd ~= "--config=" ~ cfg;
+        if (skipRegistry)
+            cmd ~= "--skip-registry=all";
+    }
+    return wait(spawnProcess(cmd, stdin, stdout, stderr, null, Config.none, projectRoot));
+}
+
+private int runSmart(string filePath, string compiler, string dubConfig, bool skipRegistry)
 {
     import std.stdio : writeln;
     auto absFile = filePath.absolutePath().buildNormalizedPath();
@@ -2408,7 +2454,10 @@ private int runSmart(string filePath, string compiler, bool skipRegistry)
         {
             cmd ~= "run";
         }
-        cmd ~= "--compiler=" ~ (compiler.length ? compiler : "dmd");
+        cmd ~= "--compiler=" ~ (compiler.strip().length ? compiler.strip() : "dmd");
+        auto cfg = dubConfig.strip();
+        if (cfg.length)
+            cmd ~= "--config=" ~ cfg;
         if (skipRegistry)
             cmd ~= "--skip-registry=all";
         return wait(spawnProcess(cmd, stdin, stdout, stderr, null, Config.none, projectRoot));
@@ -2620,7 +2669,10 @@ private bool setupProject(
     bool force,
     bool gitExclude,
     void function(string) log,
-    out string summary)
+    out string summary,
+    string compiler = "dmd",
+    string dubConfig = null,
+    bool skipRegistry = true)
 {
     auto projectRoot = findDubProjectRoot(targetDir);
     bool hasDub = exists(buildPath(projectRoot, "dub.json")) || exists(buildPath(projectRoot, "dub.sdl"));
@@ -2673,7 +2725,7 @@ private bool setupProject(
 
     auto info = collectProjectInfo(projectRoot);
     auto importPaths = info.importPaths;
-    bool debugAdded = ensureDebugRunJson(projectRoot, info);
+    bool debugAdded = ensureDebugRunJson(projectRoot, info, compiler, dubConfig, skipRegistry);
     if (!importPaths.length && !hasDub)
     {
         summary = "No import paths discovered.";
@@ -2713,12 +2765,12 @@ private bool setupProject(
         summary ~= " (debug config added to .winc/run.json)";
     if (excludedAdded)
         summary ~= " (.winc/ added to .git/info/exclude)";
-    summary ~= ".";
+    summary ~= ". Restart DCD LSP to apply.";
     log(summary);
     return true;
 }
 
-private void dubInitProject(string targetDir, bool gitExclude, void function(string) log)
+private void dubInitProject(string targetDir, bool gitExclude, void function(string) log, string compiler = "dmd", string dubConfig = null, bool skipRegistry = true)
 {
     auto dir = targetDir.absolutePath().buildNormalizedPath();
     if (!exists(dir))
@@ -2739,7 +2791,7 @@ private void dubInitProject(string targetDir, bool gitExclude, void function(str
             throw new Exception("dub init failed: " ~ res.output.strip());
     }
     string summary;
-    setupProject(dir, true, gitExclude, log, summary);
+    setupProject(dir, true, gitExclude, log, summary, compiler, dubConfig, skipRegistry);
     log(summary);
 }
 
@@ -2752,6 +2804,9 @@ private __gshared Mutex g_stateMutex;
 private __gshared bool g_autoDownloadDcd = true;
 private __gshared bool g_autoConfigureProject = true;
 private __gshared bool g_autoGitExcludeWinc = true;
+private __gshared string g_compiler = "dmd";
+private __gshared bool g_skipRegistry = true;
+private __gshared string g_dubConfig = "";
 private __gshared bool g_installChecked = false;
 private __gshared SysTime[string] g_watchedRoots;
 private __gshared string[string] g_watchedRootPaths;
@@ -2916,6 +2971,12 @@ private void updateSettings(JSONValue settings)
             g_autoConfigureProject = settings["autoConfigureProject"].boolean;
         if ("autoGitExcludeWinc" in settings && (settings["autoGitExcludeWinc"].type == JSONType.true_ || settings["autoGitExcludeWinc"].type == JSONType.false_))
             g_autoGitExcludeWinc = settings["autoGitExcludeWinc"].boolean;
+        if ("compiler" in settings && settings["compiler"].type == JSONType.string && settings["compiler"].str.strip().length)
+            g_compiler = settings["compiler"].str.strip();
+        if ("skipRegistry" in settings && (settings["skipRegistry"].type == JSONType.true_ || settings["skipRegistry"].type == JSONType.false_))
+            g_skipRegistry = settings["skipRegistry"].boolean;
+        if ("dubConfiguration" in settings && settings["dubConfiguration"].type == JSONType.string)
+            g_dubConfig = settings["dubConfiguration"].str.strip();
     }
 }
 
@@ -2936,6 +2997,9 @@ private void runBootstrap(string target, bool triggerInstall)
     bool doInstall = false;
     bool doConfigure = false;
     bool doGitExclude = false;
+    string compiler;
+    string dubConfig;
+    bool skipRegistry = true;
     string root;
 
     synchronized (g_stateMutex)
@@ -2946,6 +3010,9 @@ private void runBootstrap(string target, bool triggerInstall)
             doInstall = true;
         }
         doGitExclude = g_autoGitExcludeWinc;
+        compiler = g_compiler;
+        dubConfig = g_dubConfig;
+        skipRegistry = g_skipRegistry;
         if (target.length && g_autoConfigureProject)
         {
             root = findDubProjectRoot(target);
@@ -2978,7 +3045,7 @@ private void runBootstrap(string target, bool triggerInstall)
         try
         {
             string summary;
-            if (setupProject(root, false, doGitExclude, (string m) {}, summary))
+            if (setupProject(root, false, doGitExclude, (string m) {}, summary, compiler, dubConfig, skipRegistry))
                 notify(summary);
         }
         catch (Exception e)
@@ -3007,11 +3074,17 @@ private void manifestWatcherLoop()
 
         string[] changedRoots;
         bool doGitExclude = false;
+        string compiler;
+        string dubConfig;
+        bool skipRegistry = true;
         synchronized (g_stateMutex)
         {
             if (!g_autoConfigureProject)
                 continue;
             doGitExclude = g_autoGitExcludeWinc;
+            compiler = g_compiler;
+            dubConfig = g_dubConfig;
+            skipRegistry = g_skipRegistry;
             foreach (k, ref lastStamp; g_watchedRoots)
             {
                 auto root = g_watchedRootPaths[k];
@@ -3029,7 +3102,7 @@ private void manifestWatcherLoop()
             try
             {
                 string summary;
-                if (setupProject(root, false, doGitExclude, (string m) {}, summary))
+                if (setupProject(root, false, doGitExclude, (string m) {}, summary, compiler, dubConfig, skipRegistry))
                     notify(summary);
             }
             catch (Exception e)
@@ -3174,7 +3247,7 @@ private int runSelfTest()
     mkdirRecurse(druntime);
     mkdirRecurse(binDir);
     auto scIni = buildPath(binDir, "sc.ini");
-    write(scIni, "[Version]\nversion=7.51\n[Environment]\nDFLAGS=\"-I%@P%\\..\\..\\src\\phobos\" \"-I%@P%\\..\\..\\src\\druntime\\import\"\n");
+    write(scIni, "[Version]\nversion=7.51\n[Environment]\nDFLAGS=\"-I%@P%/../../src/phobos\" \"-I%@P%/../../src/druntime/import\"\n");
     auto parsed = parseDmdConfImports(scIni);
     assert(parsed == [buildNormalizedPath(phobos), buildNormalizedPath(druntime)], parsed.to!string);
 
@@ -3261,9 +3334,37 @@ private int runSelfTest()
     // Must not overwrite existing user debug config.
     assert(!ensureDebugRunJson(tmp, exeInfo));
 
+    // Compiler / config / skipRegistry propagation in .winc/run.json.
+    auto runJsonPath = buildPath(tmp, ".winc", "run.json");
+    remove(runJsonPath);
+    assert(ensureDebugRunJson(tmp, exeInfo, "ldc2", "app-debug", true));
+    auto customRun = parseJSON(readText(runJsonPath));
+    assert(customRun["debug"].array[0]["build"].str == "dub build --compiler=ldc2 --config=app-debug --skip-registry=all");
+
+    // Verify embedded Windows LSP proxy source compiles cleanly.
+    verifyWindowsProxyCompiles();
+
     import std.stdio : writeln;
     writeln("self-test OK");
     return 0;
+}
+
+private void verifyWindowsProxyCompiles()
+{
+    version (Windows)
+    {
+        auto compiler = findDCompiler();
+        if (!compiler.length)
+            return;
+        auto tmp = makeTempDir("winc-dcd-proxy-check-");
+        scope (exit)
+            rmdirQuiet(tmp);
+        auto src = buildPath(tmp, "dcd_lsp_proxy.d");
+        write(src, WINDOWS_LSP_PROXY_D);
+        auto res = execute([compiler, "-o-", src], null, Config.none, size_t.max, tmp);
+        if (res.status != 0)
+            throw new Exception("Embedded WINDOWS_LSP_PROXY_D failed to compile:\n" ~ res.output.strip());
+    }
 }
 
 int main(string[] args)
@@ -3275,9 +3376,12 @@ int main(string[] args)
     bool gitExclude = true;
     bool skipRegistry = false;
     string compiler = "dmd";
+    string dubConfig = "";
+    string dubSubcmd = "";
     string mode;
     string target;
     bool needTarget = false;
+    bool needDubSubcmd = false;
 
     for (size_t i = 1; i < args.length; ++i)
     {
@@ -3290,6 +3394,8 @@ int main(string[] args)
             skipRegistry = true;
         else if (a == "--compiler" && i + 1 < args.length)
             compiler = args[++i];
+        else if (a == "--config" && i + 1 < args.length && !args[i + 1].startsWith("--"))
+            dubConfig = args[++i];
         else if (a == "--self-test")
             mode = "self-test";
         else if (a == "--install-dcd" || a == "--install")
@@ -3303,6 +3409,12 @@ int main(string[] args)
         else if (a == "--run")
         {
             mode = "run";
+            needTarget = true;
+        }
+        else if (a == "--dub")
+        {
+            mode = "dub";
+            needDubSubcmd = true;
             needTarget = true;
         }
         else if (a == "--setup")
@@ -3320,6 +3432,11 @@ int main(string[] args)
             mode = "print-import-paths";
             needTarget = true;
         }
+        else if (needDubSubcmd && !a.startsWith("--"))
+        {
+            dubSubcmd = a;
+            needDubSubcmd = false;
+        }
         else if (needTarget && !target.length && !a.startsWith("--"))
         {
             target = a;
@@ -3336,7 +3453,11 @@ int main(string[] args)
         case "self-test":
             return runSelfTest();
         case "run":
-            return runSmart(target, compiler, skipRegistry);
+            return runSmart(target, compiler, dubConfig, skipRegistry);
+        case "dub":
+            if (dubSubcmd != "build" && dubSubcmd != "test" && dubSubcmd != "run" && dubSubcmd != "clean")
+                throw new Exception("Unsupported --dub subcommand: " ~ dubSubcmd);
+            return runDubCmd(dubSubcmd, target, compiler, dubConfig, skipRegistry);
         case "install-dcd":
             {
                 string serverPath;
@@ -3376,12 +3497,12 @@ int main(string[] args)
         case "setup":
             {
                 string summary;
-                if (!setupProject(target, force, gitExclude, log, summary))
+                if (!setupProject(target, force, gitExclude, log, summary, compiler, dubConfig, skipRegistry))
                     writeln(summary);
                 return 0;
             }
         case "dub-init":
-            dubInitProject(target, gitExclude, log);
+            dubInitProject(target, gitExclude, log, compiler, dubConfig, skipRegistry);
             return 0;
         case "print-import-paths":
             {

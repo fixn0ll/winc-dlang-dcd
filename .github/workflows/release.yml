@@ -13,32 +13,86 @@ permissions:
 
 jobs:
   build:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            compiler: dmd-latest
+            bin_name: winc-dlang-plugin.exe
+            compiler_cmd: dmd
+          - os: ubuntu-latest
+            compiler: dmd-latest
+            bin_name: winc-dlang-plugin-linux
+            compiler_cmd: dmd
+          - os: macos-latest
+            compiler: ldc-latest
+            bin_name: winc-dlang-plugin-macos
+            compiler_cmd: ldc2
+
+    runs-on: ${{ matrix.os }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup DMD
+      - name: Setup D compiler (${{ matrix.compiler }})
         uses: dlang-community/setup-dlang@v1
         with:
-          compiler: dmd-latest
+          compiler: ${{ matrix.compiler }}
 
-      - name: Build plugin binary
+      - name: Build plugin binary (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path bin | Out-Null
-          dmd -O -od="$env:TEMP" -of="bin\winc-dlang-plugin.exe" "src\winc_dlang_plugin.d"
+          dmd -O -od="$env:TEMP" -of="bin\${{ matrix.bin_name }}" "src\winc_dlang_plugin.d"
 
-      - name: Run self-test
+      - name: Build plugin binary (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p bin
+          ${{ matrix.compiler_cmd }} -O -od="${TMPDIR:-/tmp}" -of="bin/${{ matrix.bin_name }}" "src/winc_dlang_plugin.d"
+
+      - name: Run self-test (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          .\bin\winc-dlang-plugin.exe --self-test
+          .\bin\${{ matrix.bin_name }} --self-test
 
-      - name: Pack winc-dlang-dcd.zip and SHA256SUMS.txt
-        shell: pwsh
+      - name: Run self-test (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
-          python -c @"
+          chmod +x "bin/${{ matrix.bin_name }}"
+          "./bin/${{ matrix.bin_name }}" --self-test
+
+      - name: Upload platform binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.os }}
+          path: bin/${{ matrix.bin_name }}
+
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download platform binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          path: bin
+          merge-multiple: true
+
+      - name: Pack universal winc-dlang-dcd.zip and SHA256SUMS.txt
+        shell: bash
+        run: |
+          python3 - <<'PY'
           import hashlib, pathlib, zipfile
 
           root = pathlib.Path('.').resolve()
@@ -46,41 +100,50 @@ jobs:
               pathlib.Path('plugin.json'),
               pathlib.Path('README.md'),
               pathlib.Path('LICENSE'),
-              pathlib.Path('bin/winc-dlang-plugin.exe'),
               pathlib.Path('src/winc_dlang_plugin.d'),
+              pathlib.Path('bin/winc-dlang-plugin.exe'),
+              pathlib.Path('bin/winc-dlang-plugin-linux'),
+              pathlib.Path('bin/winc-dlang-plugin-macos'),
           ]
           for folder in ('locales', 'snippets'):
               files.extend(sorted(p for p in pathlib.Path(folder).rglob('*') if p.is_file()))
 
+          exec_bins = {'bin/winc-dlang-plugin-linux', 'bin/winc-dlang-plugin-macos'}
           zip_path = root / 'winc-dlang-dcd.zip'
           with zipfile.ZipFile(zip_path, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
               for rel in files:
+                  full = root / rel
                   arcname = rel.as_posix()
-                  zf.write(root / rel, arcname=arcname)
-                  print(f'  + {arcname} ({(root / rel).stat().st_size} bytes)')
+                  if arcname in exec_bins:
+                      info = zipfile.ZipInfo(arcname)
+                      info.compress_type = zipfile.ZIP_DEFLATED
+                      info.external_attr = (0o100755 << 16)
+                      zf.writestr(info, full.read_bytes())
+                  else:
+                      zf.write(full, arcname=arcname)
+                  print(f'  + {arcname} ({full.stat().st_size} bytes)')
 
           digest = hashlib.sha256(zip_path.read_bytes()).hexdigest().lower()
           (root / 'SHA256SUMS.txt').write_text(f'{digest}  winc-dlang-dcd.zip\n', encoding='ascii')
           print(f'SHA256: {digest}')
-          "@
+          PY
 
-      - name: Upload workflow artifact
+      - name: Upload universal package artifact
         uses: actions/upload-artifact@v4
         with:
-          name: winc-dlang-dcd-windows
+          name: winc-dlang-dcd-universal
           path: |
             winc-dlang-dcd.zip
             SHA256SUMS.txt
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$env:GITHUB_REF_NAME" 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload "$env:GITHUB_REF_NAME" winc-dlang-dcd.zip SHA256SUMS.txt --clobber
-          } else {
-            gh release create "$env:GITHUB_REF_NAME" winc-dlang-dcd.zip SHA256SUMS.txt --title "$env:GITHUB_REF_NAME" --generate-notes
-          }
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" winc-dlang-dcd.zip SHA256SUMS.txt --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" winc-dlang-dcd.zip SHA256SUMS.txt --title "$GITHUB_REF_NAME" --generate-notes
+          fi
