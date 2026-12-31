@@ -49,7 +49,7 @@ jobs:
           ldc2-multilib\bin\ldc2.exe -mtriple=aarch64-windows-msvc -O -od="%TEMP%\obj-arm64" -of="stage\windows-arm64\winc-dlang-plugin.exe" "%SRC_FILE%" || exit /b 1
 
       - name: Verify PE machine headers and pack ZIPs
-        shell: pwsh
+        shell: bash
         run: |
           python - <<'PY'
           import hashlib, pathlib, struct, zipfile
