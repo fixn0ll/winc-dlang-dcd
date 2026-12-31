@@ -57,7 +57,7 @@ else
 
 enum string DCD_RELEASES_API = "https://api.github.com/repos/dlang-community/DCD/releases/latest";
 enum string SERVED_RELEASES_API = "https://api.github.com/repos/Pure-D/serve-d/releases/latest";
-enum string USER_AGENT = "winc-dlang-dcd/0.2.2";
+enum string USER_AGENT = "winc-dlang-dcd/0.2.3";
 
 // ponytail: DCD v0.19.6 (and master) has four Windows LSP bugs:
 //   1. jsonrpc.d mixes fgetc() in _O_TEXT mode with stdin.rawRead() which flips
@@ -2554,10 +2554,21 @@ private JSONValue mergeWincProjectConfig(
     return merged;
 }
 
+private string findDscannerConfig(string projectRoot)
+{
+    foreach (name; ["dscanner.ini", ".dscanner.ini"])
+    {
+        auto p = buildPath(projectRoot, name);
+        if (exists(p) && isFile(p))
+            return p;
+    }
+    return null;
+}
+
 private SysTime manifestStamp(string projectRoot)
 {
     SysTime latest = SysTime.min;
-    foreach (name; ["dub.json", "dub.sdl", "dub.selections.json"])
+    foreach (name; ["dub.json", "dub.sdl", "dub.selections.json", "dscanner.ini", ".dscanner.ini"])
     {
         auto p = buildPath(projectRoot, name);
         if (exists(p) && isFile(p))
@@ -2670,9 +2681,7 @@ private bool setupProject(
     }
 
     auto dscannerExe = findOptionalTool("dscanner");
-    auto dscannerIni = buildPath(projectRoot, "dscanner.ini");
-    if (!exists(dscannerIni) || !isFile(dscannerIni))
-        dscannerIni = null;
+    auto dscannerIni = findDscannerConfig(projectRoot);
     auto dfmtExe = findOptionalTool("dfmt");
 
     auto merged = mergeWincProjectConfig(existing, importPaths, dscannerExe, dscannerIni, dfmtExe);
@@ -3175,6 +3184,15 @@ private int runSelfTest()
     assert(ensureGitExcludeWinc(tmp));
     assert(!ensureGitExcludeWinc(tmp));
     assert(readText(buildPath(gitInfo, "exclude")).canFind(".winc/"));
+
+    // dscanner config discovery: absent -> null, .dscanner.ini found, dscanner.ini preferred.
+    assert(findDscannerConfig(tmp) is null);
+    auto dotIni = buildPath(tmp, ".dscanner.ini");
+    write(dotIni, "[analysis.config.StaticAnalysisConfig]\n");
+    assert(findDscannerConfig(tmp) == dotIni);
+    auto plainIni = buildPath(tmp, "dscanner.ini");
+    write(plainIni, "[analysis.config.StaticAnalysisConfig]\n");
+    assert(findDscannerConfig(tmp) == plainIni);
 
     // Windows file:// URI normalization for DCD v0.19.6 (both raw and std.json-escaped slashes).
     assert(
