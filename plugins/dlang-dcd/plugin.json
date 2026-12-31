@@ -55,33 +55,33 @@
     "binaries": {
       "macos-arm64": {
         "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.0/winc-dlang-plugin-macos-arm64.zip",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-        "size": 1
+        "sha256": "913035ad53fa8e86312f0d378a40d81304c68c42e67b2571594e94a5629bd2b8",
+        "size": 543470
       },
       "macos-x64": {
         "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.0/winc-dlang-plugin-macos-x64.zip",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-        "size": 1
+        "sha256": "9566161ec5e1e6b5d495f78ecb746be3864f1d0fe6800f11b39fdce0c87cceaa",
+        "size": 564735
       },
       "linux-arm64": {
         "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.0/winc-dlang-plugin-linux-arm64.zip",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-        "size": 1
+        "sha256": "2f237399a251c4baa158bd9b80c5443357e97d768c333a1cde1c0c387dc71afa",
+        "size": 611970
       },
       "linux-x64": {
         "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.0/winc-dlang-plugin-linux-x64.zip",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-        "size": 1
+        "sha256": "f6f79c03c126e28f8cc9269935d63d11671beeed578ba18f7d42103a92fdc416",
+        "size": 608921
       },
       "windows-arm64": {
         "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.0/winc-dlang-plugin-windows-arm64.zip",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-        "size": 1
+        "sha256": "e9067bd4e8945fa3779599f3f40c770840793e3e889d28f809ad7af7ef932220",
+        "size": 472336
       },
       "windows-x64": {
         "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.0/winc-dlang-plugin-windows-x64.zip",
-        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-        "size": 1
+        "sha256": "66bd518682f5da35b07d95e0cb786776855f056500f6e3f46de9a8d62eeb3f87",
+        "size": 516419
       }
     }
   },
