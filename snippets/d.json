@@ -1,0 +1,221 @@
+{
+  "Main": {
+    "prefix": ["main"],
+    "body": [
+      "void main()",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "Entry point void main()"
+  },
+  "Main with args": {
+    "prefix": ["maina"],
+    "body": [
+      "int main(string[] args)",
+      "{",
+      "\t$0",
+      "\treturn 0;",
+      "}"
+    ],
+    "description": "Entry point int main(string[] args)"
+  },
+  "Unittest": {
+    "prefix": ["ut", "unittest"],
+    "body": [
+      "unittest",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "A unittest block"
+  },
+  "Struct": {
+    "prefix": ["struct", "st"],
+    "body": [
+      "struct ${1:Name}",
+      "{",
+      "\t${2:int} ${3:field};$0",
+      "}"
+    ],
+    "description": "A struct definition"
+  },
+  "Class": {
+    "prefix": ["class", "cl"],
+    "body": [
+      "class ${1:Name}",
+      "{",
+      "\tthis(${2})",
+      "\t{",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "A class with constructor"
+  },
+  "Interface": {
+    "prefix": ["interface", "iface"],
+    "body": [
+      "interface ${1:Name}",
+      "{",
+      "\t${2:void} ${3:method}(${4});$0",
+      "}"
+    ],
+    "description": "An interface definition"
+  },
+  "Enum": {
+    "prefix": ["enum"],
+    "body": [
+      "enum ${1:Name}",
+      "{",
+      "\t${2:value},$0",
+      "}"
+    ],
+    "description": "An enum definition"
+  },
+  "Function": {
+    "prefix": ["fn", "func"],
+    "body": [
+      "${1:void} ${2:name}(${3})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "A function definition"
+  },
+  "Template": {
+    "prefix": ["tpl", "template"],
+    "body": [
+      "template ${1:Name}(${2:T})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "A template declaration"
+  },
+  "Mixin": {
+    "prefix": ["mixin"],
+    "body": [
+      "mixin(${1:\"\"});$0"
+    ],
+    "description": "A string mixin"
+  },
+  "Version block": {
+    "prefix": ["ver", "version"],
+    "body": [
+      "version (${1:Windows})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "A conditional version block"
+  },
+  "Debug block": {
+    "prefix": ["dbg", "debug"],
+    "body": [
+      "debug",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "A debug block"
+  },
+  "Foreach": {
+    "prefix": ["foreach", "fe"],
+    "body": [
+      "foreach (${1:item}; ${2:range})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "A foreach loop"
+  },
+  "For loop": {
+    "prefix": ["for"],
+    "body": [
+      "for (size_t ${1:i} = 0; ${1:i} < ${2:n}; ++${1:i})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "A counted for loop"
+  },
+  "Scope guard": {
+    "prefix": ["scope"],
+    "body": [
+      "scope (${1|exit,failure,success|})",
+      "{",
+      "\t$0",
+      "}"
+    ],
+    "description": "A scope guard statement"
+  },
+  "Import": {
+    "prefix": ["imp", "import"],
+    "body": [
+      "import ${1:std.stdio};$0"
+    ],
+    "description": "An import statement"
+  },
+  "Switch": {
+    "prefix": ["switch"],
+    "body": [
+      "switch (${1:value})",
+      "{",
+      "\tcase ${2:0}:",
+      "\t\t$0",
+      "\t\tbreak;",
+      "\tdefault:",
+      "\t\tbreak;",
+      "}"
+    ],
+    "description": "A switch statement"
+  },
+  "Final switch": {
+    "prefix": ["fswitch"],
+    "body": [
+      "final switch (${1:value})",
+      "{",
+      "\tcase ${2:Enum.value}:",
+      "\t\t$0",
+      "\t\tbreak;",
+      "}"
+    ],
+    "description": "An exhaustive final switch statement"
+  },
+  "Try catch": {
+    "prefix": ["try"],
+    "body": [
+      "try",
+      "{",
+      "\t$0",
+      "}",
+      "catch (Exception e)",
+      "{",
+      "\t${1:throw e;}",
+      "}"
+    ],
+    "description": "A try/catch block"
+  },
+  "Writeln": {
+    "prefix": ["writeln", "wl"],
+    "body": [
+      "writeln(${1});$0"
+    ],
+    "description": "Write a line to stdout"
+  },
+  "Writefln": {
+    "prefix": ["writefln", "wfl"],
+    "body": [
+      "writefln(\"${1:%s}\", ${2:value});$0"
+    ],
+    "description": "Write a formatted line to stdout"
+  },
+  "NoGC Safe Pure Nothrow": {
+    "prefix": ["nogc"],
+    "body": [
+      "@nogc nothrow pure @safe"
+    ],
+    "description": "Strict D function attributes"
+  }
+}

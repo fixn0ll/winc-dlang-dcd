@@ -1,0 +1,524 @@
+{
+  "$schema": "https://winc.si/schema/plugin.schema.json",
+  "manifestVersion": 1,
+  "type": "code",
+  "license": "MIT",
+  "id": "fixn0ll.dlang-dcd",
+  "name": "%plugin.name%",
+  "version": "0.2.2",
+  "winc": ">=0.4.0",
+  "description": "%plugin.description%",
+  "categories": [
+    "languages",
+    "formatters",
+    "debuggers",
+    "snippets"
+  ],
+  "permissions": [
+    "process"
+  ],
+  "main": {
+    "command": {
+      "windows": "${plugin:dir}/bin/winc-dlang-plugin.exe"
+    },
+    "files": [
+      "src/winc_dlang_plugin.d"
+    ],
+    "documentPatterns": [
+      "*.d",
+      "*.di",
+      "dub.json",
+      "dub.sdl",
+      "dub.selections.json"
+    ]
+  },
+  "problemPatterns": {
+    "dmd": [
+      {
+        "regexp": "^((?:[A-Za-z]:)?[^()\\r\\n]+?\\.(?:d|di))\\((\\d+),(\\d+)\\):\\s*(Error|Warning|Deprecation):\\s*(.*)$",
+        "file": 1,
+        "line": 2,
+        "column": 3,
+        "severity": 4,
+        "message": 5
+      },
+      {
+        "regexp": "^((?:[A-Za-z]:)?[^()\\r\\n]+?\\.(?:d|di))\\((\\d+)\\):\\s*(Error|Warning|Deprecation):\\s*(.*)$",
+        "file": 1,
+        "line": 2,
+        "severity": 3,
+        "message": 4
+      }
+    ]
+  },
+  "contributes": {
+    "settings": [
+      {
+        "key": "autoDownloadDcd",
+        "title": "%setting.autoDownloadDcd.title%",
+        "description": "%setting.autoDownloadDcd.description%",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "autoConfigureProject",
+        "title": "%setting.autoConfigureProject.title%",
+        "description": "%setting.autoConfigureProject.description%",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "autoGitExcludeWinc",
+        "title": "%setting.autoGitExcludeWinc.title%",
+        "description": "%setting.autoGitExcludeWinc.description%",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "compiler",
+        "title": "%setting.compiler.title%",
+        "description": "%setting.compiler.description%",
+        "type": "choice",
+        "options": [
+          "dmd",
+          "ldc2"
+        ],
+        "optionLabels": [
+          "DMD",
+          "LDC2"
+        ],
+        "default": "dmd"
+      },
+      {
+        "key": "skipRegistry",
+        "title": "%setting.skipRegistry.title%",
+        "description": "%setting.skipRegistry.description%",
+        "type": "boolean",
+        "default": true,
+        "flag": "--skip-registry=all"
+      }
+    ],
+    "languageServers": [
+      {
+        "language": "d",
+        "command": "dcd-server",
+        "args": [
+          "--lsp"
+        ],
+        "versionArgs": [
+          "--version"
+        ],
+        "auto": true,
+        "rootMarkers": [
+          {
+            "files": [
+              "dub.json",
+              "dub.sdl"
+            ],
+            "pick": "nearest"
+          }
+        ],
+        "install": [
+          {
+            "via": "powershell",
+            "command": "powershell -NoProfile -NonInteractive -Command \"$p=Join-Path $env:APPDATA 'winc\\plugins\\fixn0ll.dlang-dcd\\bin\\winc-dlang-plugin.exe'; if (Test-Path $p) { & $p --install-dcd --force } else { Write-Error 'Plugin binary not found'; exit 1 }\""
+          }
+        ]
+      },
+      {
+        "language": "d",
+        "command": "serve-d",
+        "versionArgs": [
+          "--version"
+        ],
+        "auto": false,
+        "settingsSection": "d",
+        "rootMarkers": [
+          {
+            "files": [
+              "dub.json",
+              "dub.sdl"
+            ],
+            "pick": "nearest"
+          }
+        ],
+        "install": [
+          {
+            "via": "powershell",
+            "command": "powershell -NoProfile -NonInteractive -Command \"$p=Join-Path $env:APPDATA 'winc\\plugins\\fixn0ll.dlang-dcd\\bin\\winc-dlang-plugin.exe'; if (Test-Path $p) { & $p --install-serve-d --force } else { Write-Error 'Plugin binary not found'; exit 1 }\""
+          }
+        ]
+      }
+    ],
+    "formatters": [
+      {
+        "language": "d",
+        "command": "dfmt"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "lldb",
+        "language": "d",
+        "commands": [
+          "lldb-dap",
+          "lldb-vscode",
+          "xcrun lldb-dap",
+          "lldb-dap-21",
+          "lldb-dap-20",
+          "lldb-dap-19",
+          "lldb-dap-18",
+          "lldb-vscode-17",
+          "lldb-vscode-16",
+          "lldb-vscode-15",
+          "lldb-vscode-14"
+        ],
+        "envFormat": "list",
+        "nativePrograms": true,
+        "rootMarkers": [
+          "dub.json",
+          "dub.sdl"
+        ],
+        "install": {
+          "windows": "winget install LLVM.LLVM",
+          "macos": "xcode-select --install",
+          "linux": "sudo apt install lldb"
+        }
+      }
+    ],
+    "snippets": [
+      {
+        "language": "d",
+        "path": "snippets/d.json"
+      }
+    ],
+    "commands": [
+      {
+        "id": "run",
+        "title": "%command.run%",
+        "shell": false,
+        "platforms": [
+          "windows"
+        ],
+        "command": "${plugin:dir}/bin/winc-dlang-plugin.exe",
+        "args": [
+          "--run",
+          "${file:path}",
+          "--compiler",
+          "${setting:compiler}",
+          "${setting:skipRegistry}"
+        ],
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "extensions": [
+            "d"
+          ]
+        },
+        "problemPattern": "dmd"
+      },
+      {
+        "id": "run-file",
+        "title": "%command.runFile%",
+        "shell": false,
+        "command": "rdmd",
+        "args": [
+          "${file:path}"
+        ],
+        "cwd": "${file:dir}",
+        "in": "terminal",
+        "save": "file",
+        "when": {
+          "extensions": [
+            "d"
+          ]
+        },
+        "problemPattern": "dmd"
+      },
+      {
+        "id": "dub-build",
+        "title": "%command.dubBuild%",
+        "shell": false,
+        "command": "dub",
+        "args": [
+          "build",
+          "--compiler=${setting:compiler}",
+          "${setting:skipRegistry}"
+        ],
+        "cwd": "${project:root}",
+        "in": "background",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "dub.json",
+            "dub.sdl"
+          ]
+        },
+        "problemPattern": "dmd"
+      },
+      {
+        "id": "dub-test",
+        "title": "%command.dubTest%",
+        "shell": false,
+        "command": "dub",
+        "args": [
+          "test",
+          "--compiler=${setting:compiler}",
+          "${setting:skipRegistry}"
+        ],
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "dub.json",
+            "dub.sdl"
+          ]
+        },
+        "problemPattern": "dmd"
+      },
+      {
+        "id": "dub-run",
+        "title": "%command.dubRun%",
+        "shell": false,
+        "command": "dub",
+        "args": [
+          "run",
+          "--compiler=${setting:compiler}",
+          "${setting:skipRegistry}"
+        ],
+        "cwd": "${project:root}",
+        "in": "terminal",
+        "save": "all",
+        "when": {
+          "projectFiles": [
+            "dub.json",
+            "dub.sdl"
+          ]
+        },
+        "problemPattern": "dmd"
+      },
+      {
+        "id": "dub-init",
+        "title": "%command.dubInit%",
+        "shell": false,
+        "platforms": [
+          "windows"
+        ],
+        "command": "${plugin:dir}/bin/winc-dlang-plugin.exe",
+        "args": [
+          "--dub-init",
+          "${project:root}"
+        ],
+        "in": "terminal"
+      },
+      {
+        "id": "setup-project",
+        "title": "%command.setupProject%",
+        "shell": false,
+        "platforms": [
+          "windows"
+        ],
+        "command": "${plugin:dir}/bin/winc-dlang-plugin.exe",
+        "args": [
+          "--setup",
+          "--force",
+          "${project:root}"
+        ],
+        "in": "terminal"
+      },
+      {
+        "id": "install-dcd",
+        "title": "%command.installDcd%",
+        "shell": false,
+        "platforms": [
+          "windows"
+        ],
+        "command": "${plugin:dir}/bin/winc-dlang-plugin.exe",
+        "args": [
+          "--install-dcd",
+          "--force"
+        ],
+        "in": "terminal"
+      },
+      {
+        "id": "install-serve-d",
+        "title": "%command.installServeD%",
+        "shell": false,
+        "platforms": [
+          "windows"
+        ],
+        "command": "${plugin:dir}/bin/winc-dlang-plugin.exe",
+        "args": [
+          "--install-serve-d",
+          "--force"
+        ],
+        "in": "terminal"
+      },
+      {
+        "id": "install-tools",
+        "title": "%command.installTools%",
+        "shell": false,
+        "platforms": [
+          "windows"
+        ],
+        "command": "${plugin:dir}/bin/winc-dlang-plugin.exe",
+        "args": [
+          "--install-tools",
+          "--force"
+        ],
+        "in": "terminal"
+      }
+    ],
+    "keybindings": [
+      {
+        "key": "ctrl+alt+n",
+        "command": "fixn0ll.dlang-dcd.run",
+        "language": "d"
+      }
+    ],
+    "buttons": [
+      {
+        "command": "fixn0ll.dlang-dcd.run",
+        "where": "toolbar",
+        "title": "%button.run%",
+        "icon": "winc:run",
+        "when": {
+          "languages": [
+            "d"
+          ]
+        }
+      },
+      {
+        "command": "fixn0ll.dlang-dcd.dub-build",
+        "where": "toolbar",
+        "title": "%button.dubBuild%",
+        "icon": "winc:check",
+        "when": {
+          "languages": [
+            "d"
+          ],
+          "projectFiles": [
+            "dub.json",
+            "dub.sdl"
+          ]
+        }
+      },
+      {
+        "command": "fixn0ll.dlang-dcd.dub-test",
+        "where": "toolbar",
+        "title": "%button.dubTest%",
+        "icon": "winc:test",
+        "when": {
+          "languages": [
+            "d"
+          ],
+          "projectFiles": [
+            "dub.json",
+            "dub.sdl"
+          ]
+        }
+      }
+    ],
+    "menus": [
+      {
+        "command": "fixn0ll.dlang-dcd.run",
+        "where": [
+          "file",
+          "tab",
+          "editor"
+        ],
+        "title": "%menu.run%",
+        "when": {
+          "extensions": [
+            "d"
+          ]
+        }
+      },
+      {
+        "command": "fixn0ll.dlang-dcd.run-file",
+        "where": [
+          "file",
+          "tab",
+          "editor"
+        ],
+        "title": "%menu.runFile%",
+        "when": {
+          "extensions": [
+            "d"
+          ]
+        }
+      },
+      {
+        "command": "fixn0ll.dlang-dcd.setup-project",
+        "where": [
+          "editor",
+          "tab"
+        ],
+        "title": "%menu.setupProject%",
+        "when": {
+          "extensions": [
+            "d",
+            "di"
+          ]
+        }
+      },
+      {
+        "command": "fixn0ll.dlang-dcd.setup-project",
+        "where": [
+          "folder"
+        ],
+        "title": "%menu.setupProject%"
+      },
+      {
+        "command": "fixn0ll.dlang-dcd.dub-init",
+        "where": [
+          "folder"
+        ],
+        "title": "%menu.dubInit%"
+      },
+      {
+        "command": "fixn0ll.dlang-dcd.dub-build",
+        "where": [
+          "folder"
+        ],
+        "title": "%menu.dubBuild%"
+      },
+      {
+        "command": "fixn0ll.dlang-dcd.dub-test",
+        "where": [
+          "folder"
+        ],
+        "title": "%menu.dubTest%"
+      },
+      {
+        "command": "fixn0ll.dlang-dcd.dub-run",
+        "where": [
+          "folder"
+        ],
+        "title": "%menu.dubRun%"
+      },
+      {
+        "command": "fixn0ll.dlang-dcd.install-dcd",
+        "where": [
+          "folder"
+        ],
+        "title": "%menu.installDcd%"
+      },
+      {
+        "command": "fixn0ll.dlang-dcd.install-serve-d",
+        "where": [
+          "folder"
+        ],
+        "title": "%menu.installServeD%"
+      },
+      {
+        "command": "fixn0ll.dlang-dcd.install-tools",
+        "where": [
+          "folder"
+        ],
+        "title": "%menu.installTools%"
+      }
+    ]
+  }
+}
