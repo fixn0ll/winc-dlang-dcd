@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Changed automatic project configuration (`autoConfigureProject`) to use static fallback import paths only (`dub.json` `importPaths`/`sourcePaths`, `dub.selections.json`, local DUB cache, and compiler stdlib) — it no longer runs `dub describe` automatically when opening a file, preventing untrusted `preGenerateCommands` execution or network access.
+- Restricted `dub describe` to explicit user commands (**D: Configure Project for DCD**, **D: Init New DUB Project**, **D: Run (Smart)**, and `--print-import-paths`) and strictly respected `skipRegistry` (removed the silent retry without `--skip-registry=all`).
+- Updated `.winc/config.json` merging to preserve user-configured `importPaths`, `dscanner`, and `dfmt` settings (including disabled state and custom paths).
+
 ## 0.4.0
 
 - Restructured repository into `plugins/dlang-dcd/` to match Winc Registry v1 rules.

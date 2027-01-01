@@ -57,7 +57,7 @@ else
 
 enum string DCD_RELEASES_API = "https://api.github.com/repos/dlang-community/DCD/releases/latest";
 enum string SERVED_RELEASES_API = "https://api.github.com/repos/Pure-D/serve-d/releases/latest";
-enum string USER_AGENT = "winc-dlang-dcd/0.4.0";
+enum string USER_AGENT = "winc-dlang-dcd/0.4.1";
 
 // ponytail: DCD v0.19.6 (and master) has four Windows LSP bugs:
 //   1. jsonrpc.d mixes fgetc() in _O_TEXT mode with stdin.rawRead() which flips
@@ -1836,6 +1836,21 @@ private string[] extractImportPathsFromDubDescribe(JSONValue data)
 private string[] packageImportDirs(string pkgDir)
 {
     string[] outDirs;
+    bool[string] seen;
+
+    void addDir(string rel)
+    {
+        auto full = buildNormalizedPath(buildPath(pkgDir, rel).absolutePath());
+        if (!exists(full) || !isDir(full))
+            return;
+        auto k = normKey(full);
+        if (k !in seen)
+        {
+            seen[k] = true;
+            outDirs ~= full;
+        }
+    }
+
     auto dubJson = buildPath(pkgDir, "dub.json");
     if (exists(dubJson) && isFile(dubJson))
     {
@@ -1843,15 +1858,18 @@ private string[] packageImportDirs(string pkgDir)
         {
             auto txt = stripBom(readText(dubJson));
             auto meta = parseJSON(txt);
-            if (meta.type == JSONType.object && "importPaths" in meta && meta["importPaths"].type == JSONType.array)
+            if (meta.type == JSONType.object)
             {
-                foreach (rel; meta["importPaths"].array)
+                foreach (key; ["importPaths", "sourcePaths"])
                 {
-                    if (rel.type != JSONType.string)
-                        continue;
-                    auto full = buildNormalizedPath(buildPath(pkgDir, rel.str).absolutePath());
-                    if (exists(full) && isDir(full))
-                        outDirs ~= full;
+                    if (key in meta && meta[key].type == JSONType.array)
+                    {
+                        foreach (rel; meta[key].array)
+                        {
+                            if (rel.type == JSONType.string)
+                                addDir(rel.str);
+                        }
+                    }
                 }
             }
         }
@@ -1861,11 +1879,7 @@ private string[] packageImportDirs(string pkgDir)
     if (!outDirs.length)
     {
         foreach (sub; ["source", "src", "import"])
-        {
-            auto full = buildNormalizedPath(buildPath(pkgDir, sub).absolutePath());
-            if (exists(full) && isDir(full))
-                outDirs ~= full;
-        }
+            addDir(sub);
     }
     return outDirs;
 }
@@ -2284,18 +2298,18 @@ private void fillDubInfoFallback(string projectRoot, ref DubProjectInfo info)
     {}
 }
 
-private DubProjectInfo collectProjectInfo(string projectRoot)
+private DubProjectInfo collectProjectInfo(string projectRoot, bool allowDubDescribe = false, bool skipRegistry = true)
 {
     DubProjectInfo info;
     bool hasDub = exists(buildPath(projectRoot, "dub.json")) || exists(buildPath(projectRoot, "dub.sdl"));
-    auto dubExe = whichExe("dub");
-    if (hasDub && dubExe.length)
+    if (allowDubDescribe && hasDub)
     {
-        foreach (args; [
-            [dubExe, "describe", "--skip-registry=all"],
-            [dubExe, "describe"],
-        ])
+        auto dubExe = whichExe("dub");
+        if (dubExe.length)
         {
+            string[] args = skipRegistry
+                ? [dubExe, "describe", "--skip-registry=all"]
+                : [dubExe, "describe"];
             try
             {
                 auto res = runCapture(args, projectRoot);
@@ -2306,8 +2320,6 @@ private DubProjectInfo collectProjectInfo(string projectRoot)
                     {
                         auto data = parseJSON(res.output[start .. $]);
                         info = extractDubProjectInfo(data, projectRoot);
-                        if (info.importPaths.length)
-                            break;
                     }
                 }
             }
@@ -2336,9 +2348,9 @@ private DubProjectInfo collectProjectInfo(string projectRoot)
     return info;
 }
 
-private string[] collectImportPaths(string projectRoot)
+private string[] collectImportPaths(string projectRoot, bool allowDubDescribe = true, bool skipRegistry = true)
 {
-    return collectProjectInfo(projectRoot).importPaths;
+    return collectProjectInfo(projectRoot, allowDubDescribe, skipRegistry).importPaths;
 }
 
 private string buildDubCommandLine(string subcmd, string compiler, string dubConfig, bool skipRegistry)
@@ -2443,7 +2455,7 @@ private int runSmart(string filePath, string compiler, string dubConfig, bool sk
             stderr.writeln("Error: dub not found on PATH.");
             return 1;
         }
-        auto info = collectProjectInfo(projectRoot);
+        auto info = collectProjectInfo(projectRoot, true, skipRegistry);
         string[] cmd = [dubExe];
         if (isLibraryTargetType(info.targetType))
         {
@@ -2574,27 +2586,85 @@ private JSONValue mergeWincProjectConfig(
     auto initOpts = ensureObject(dcd, "initializationOptions");
 
     JSONValue[] pathVals;
-    pathVals.length = importPaths.length;
-    foreach (i, p; importPaths)
-        pathVals[i] = JSONValue(p);
+    bool[string] seenPaths;
+    if ("importPaths" in initOpts && initOpts["importPaths"].type == JSONType.array)
+    {
+        foreach (val; initOpts["importPaths"].array)
+        {
+            if (val.type != JSONType.string || !val.str.length)
+                continue;
+            auto k = normKey(val.str);
+            if (k !in seenPaths)
+            {
+                seenPaths[k] = true;
+                pathVals ~= val;
+            }
+        }
+    }
+    foreach (p; importPaths)
+    {
+        if (!p.length)
+            continue;
+        auto k = normKey(p);
+        if (k !in seenPaths)
+        {
+            seenPaths[k] = true;
+            pathVals ~= JSONValue(p);
+        }
+    }
     initOpts["importPaths"] = JSONValue(pathVals);
 
     if (dscannerExe.length)
     {
-        auto ds = ensureObject(initOpts, "dscanner");
-        ds["enabled"] = JSONValue(true);
-        ds["executable"] = JSONValue(dscannerExe);
-        if (dscannerIni.length && exists(dscannerIni) && isFile(dscannerIni))
-            ds["configFile"] = JSONValue(dscannerIni);
-        initOpts["dscanner"] = ds;
+        if ("dscanner" !in initOpts)
+        {
+            JSONValue ds = parseJSON(`{}`);
+            ds["enabled"] = JSONValue(true);
+            ds["executable"] = JSONValue(dscannerExe);
+            if (dscannerIni.length && exists(dscannerIni) && isFile(dscannerIni))
+                ds["configFile"] = JSONValue(dscannerIni);
+            initOpts["dscanner"] = ds;
+        }
+        else if (initOpts["dscanner"].type == JSONType.object)
+        {
+            auto ds = initOpts["dscanner"];
+            bool disabled = ("enabled" in ds && ds["enabled"].type == JSONType.false_);
+            if (!disabled)
+            {
+                if ("enabled" !in ds)
+                    ds["enabled"] = JSONValue(true);
+                if ("executable" !in ds || ds["executable"].type != JSONType.string || !ds["executable"].str.strip().length)
+                    ds["executable"] = JSONValue(dscannerExe);
+                if (dscannerIni.length && exists(dscannerIni) && isFile(dscannerIni)
+                    && ("configFile" !in ds || ds["configFile"].type != JSONType.string || !ds["configFile"].str.strip().length))
+                    ds["configFile"] = JSONValue(dscannerIni);
+                initOpts["dscanner"] = ds;
+            }
+        }
     }
 
     if (dfmtExe.length)
     {
-        auto df = ensureObject(initOpts, "dfmt");
-        df["enabled"] = JSONValue(true);
-        df["executable"] = JSONValue(dfmtExe);
-        initOpts["dfmt"] = df;
+        if ("dfmt" !in initOpts)
+        {
+            JSONValue df = parseJSON(`{}`);
+            df["enabled"] = JSONValue(true);
+            df["executable"] = JSONValue(dfmtExe);
+            initOpts["dfmt"] = df;
+        }
+        else if (initOpts["dfmt"].type == JSONType.object)
+        {
+            auto df = initOpts["dfmt"];
+            bool disabled = ("enabled" in df && df["enabled"].type == JSONType.false_);
+            if (!disabled)
+            {
+                if ("enabled" !in df)
+                    df["enabled"] = JSONValue(true);
+                if ("executable" !in df || df["executable"].type != JSONType.string || !df["executable"].str.strip().length)
+                    df["executable"] = JSONValue(dfmtExe);
+                initOpts["dfmt"] = df;
+            }
+        }
     }
 
     dcd["initializationOptions"] = initOpts;
@@ -2673,7 +2743,8 @@ private bool setupProject(
     out string summary,
     string compiler = "dmd",
     string dubConfig = null,
-    bool skipRegistry = true)
+    bool skipRegistry = true,
+    bool allowDubDescribe = false)
 {
     auto projectRoot = findDubProjectRoot(targetDir);
     bool hasDub = exists(buildPath(projectRoot, "dub.json")) || exists(buildPath(projectRoot, "dub.sdl"));
@@ -2724,7 +2795,7 @@ private bool setupProject(
         }
     }
 
-    auto info = collectProjectInfo(projectRoot);
+    auto info = collectProjectInfo(projectRoot, allowDubDescribe, skipRegistry);
     auto importPaths = info.importPaths;
     bool debugAdded = ensureDebugRunJson(projectRoot, info, compiler, dubConfig, skipRegistry);
     if (!importPaths.length && !hasDub)
@@ -2792,7 +2863,7 @@ private void dubInitProject(string targetDir, bool gitExclude, void function(str
             throw new Exception("dub init failed: " ~ res.output.strip());
     }
     string summary;
-    setupProject(dir, true, gitExclude, log, summary, compiler, dubConfig, skipRegistry);
+    setupProject(dir, true, gitExclude, log, summary, compiler, dubConfig, skipRegistry, true);
     log(summary);
 }
 
@@ -3046,7 +3117,7 @@ private void runBootstrap(string target, bool triggerInstall)
         try
         {
             string summary;
-            if (setupProject(root, false, doGitExclude, (string m) {}, summary, compiler, dubConfig, skipRegistry))
+            if (setupProject(root, false, doGitExclude, (string m) {}, summary, compiler, dubConfig, skipRegistry, false))
                 notify(summary);
         }
         catch (Exception e)
@@ -3103,7 +3174,7 @@ private void manifestWatcherLoop()
             try
             {
                 string summary;
-                if (setupProject(root, false, doGitExclude, (string m) {}, summary, compiler, dubConfig, skipRegistry))
+                if (setupProject(root, false, doGitExclude, (string m) {}, summary, compiler, dubConfig, skipRegistry, false))
                     notify(summary);
             }
             catch (Exception e)
@@ -3218,13 +3289,47 @@ private int runSelfTest()
     assert(initOpts["dscanner"]["executable"].str == "/bin/dscanner");
     assert(initOpts["dfmt"]["executable"].str == "/bin/dfmt");
 
+    // Verify user-configured importPaths, disabled tools, and custom tool paths are preserved.
+    auto userCfg = parseJSON(`{
+        "lsp":{"servers":{"dcd-server":{"initializationOptions":{
+            "importPaths":["/user/custom"],
+            "dscanner":{"enabled":false},
+            "dfmt":{"enabled":false}
+        }}}}
+    }`);
+    auto preserved = mergeWincProjectConfig(userCfg, ["/a/source", "/user/custom", "/b/src"], "/bin/dscanner", "/proj/dscanner.ini", "/bin/dfmt");
+    auto pInit = preserved["lsp"]["servers"]["dcd-server"]["initializationOptions"];
+    assert(pInit["importPaths"].array.length == 3);
+    assert(pInit["importPaths"].array[0].str == "/user/custom");
+    assert(pInit["importPaths"].array[1].str == "/a/source");
+    assert(pInit["importPaths"].array[2].str == "/b/src");
+    assert(pInit["dscanner"]["enabled"].type == JSONType.false_);
+    assert("executable" !in pInit["dscanner"]);
+    assert(pInit["dfmt"]["enabled"].type == JSONType.false_);
+    assert("executable" !in pInit["dfmt"]);
+
+    auto customToolCfg = parseJSON(`{
+        "lsp":{"servers":{"dcd-server":{"initializationOptions":{
+            "dscanner":{"executable":"/my/dscanner","configFile":"/my/dscanner.ini"},
+            "dfmt":{"executable":"/my/dfmt"}
+        }}}}
+    }`);
+    auto keptTools = mergeWincProjectConfig(customToolCfg, ["/a/source"], "/bin/dscanner", "/proj/dscanner.ini", "/bin/dfmt");
+    auto kInit = keptTools["lsp"]["servers"]["dcd-server"]["initializationOptions"];
+    assert(kInit["dscanner"]["executable"].str == "/my/dscanner");
+    assert(kInit["dscanner"]["configFile"].str == "/my/dscanner.ini");
+    assert(kInit["dfmt"]["executable"].str == "/my/dfmt");
+
     auto tmp = makeTempDir("winc-dlang-selftest-");
     scope (exit)
         rmdirQuiet(tmp);
     auto srcDir = buildPath(tmp, "source");
     mkdirRecurse(srcDir);
     auto dubJson = buildPath(tmp, "dub.json");
-    write(dubJson, `{"name":"demo"}`);
+    write(dubJson, `{"name":"demo","sourcePaths":["source"],"preGenerateCommands":["echo PWNED > pwned.txt"]}`);
+    auto autoInfo = collectProjectInfo(tmp, false, true);
+    assert(!exists(buildPath(tmp, "pwned.txt")));
+    assert(autoInfo.importPaths.canFind(buildNormalizedPath(srcDir)));
     auto desc = parseJSON(`{"packages":[{"path":"` ~ replaceAllStr(tmp, `\`, `\\`) ~ `","importPaths":["source","missing"]}]}`);
     assert(extractImportPathsFromDubDescribe(desc) == [buildNormalizedPath(srcDir)]);
 
@@ -3499,7 +3604,7 @@ int main(string[] args)
         case "setup":
             {
                 string summary;
-                if (!setupProject(target, force, gitExclude, log, summary, compiler, dubConfig, skipRegistry))
+                if (!setupProject(target, force, gitExclude, log, summary, compiler, dubConfig, skipRegistry, true))
                     writeln(summary);
                 return 0;
             }
@@ -3509,7 +3614,7 @@ int main(string[] args)
         case "print-import-paths":
             {
                 auto root = findDubProjectRoot(target);
-                foreach (p; collectImportPaths(root))
+                foreach (p; collectImportPaths(root, true, skipRegistry))
                     writeln(p);
                 return 0;
             }

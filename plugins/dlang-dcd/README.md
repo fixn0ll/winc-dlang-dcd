@@ -14,7 +14,7 @@ Native **D2** code plugin (`fixn0ll.dlang-dcd`) for **Winc** (`>=0.4.0`) — **W
     4. Stdlib `-I` injection via `dcd-stdlib.txt` and suppression of the false-positive `DCD could not locate the D standard library` popup.
   - `--self-test` verifies that the embedded Windows proxy source compiles cleanly (`dmd -o-` / `ldc2 -o-`).
 - **Optional `serve-d` LSP** (`auto: false`) — switchable in **Settings → Language Servers** and installable via **D: Download / Update serve-d LSP**.
-- **Live DUB auto-configuration** — detects workspace + DUB `importPaths`, DMD/LDC stdlib (`sc.ini` / `dmd.conf`), `dscanner` (`dscanner.ini` or `.dscanner.ini`), and `dfmt`, merges them into `.winc/config.json`, auto-generates a compiler-aware `.winc/run.json` `debug` entry for executable DUB projects (respecting `compiler`, `dubConfiguration`, and `skipRegistry`), watches DUB manifests and D-Scanner configs for changes, prompts to restart DCD LSP after updates, and adds `.winc/` to `.git/info/exclude` (never committed).
+- **Live project auto-configuration** — automatically discovers static fallback import paths (`dub.json` `importPaths`/`sourcePaths`, `dub.selections.json`, local DUB cache, and DMD/LDC stdlib from `sc.ini` / `dmd.conf`), `dscanner` (`dscanner.ini` or `.dscanner.ini`), and `dfmt` without running `dub` or touching the network, merges them into `.winc/config.json` while preserving user edits (`importPaths`, disabled/custom `dscanner` and `dfmt` entries), auto-generates a compiler-aware `.winc/run.json` `debug` entry for executable DUB projects (respecting `compiler`, `dubConfiguration`, and `skipRegistry`), watches DUB manifests and D-Scanner configs for changes, prompts to restart DCD LSP after updates, and adds `.winc/` to `.git/info/exclude` (never committed). Run **D: Configure Project for DCD** explicitly to invoke `dub describe` (honoring `skipRegistry`, with no silent network retry).
 - **Formatting (`dfmt`)**, **Linting (`dscanner`)**, **Debugging (`lldb-dap` / `lldb-vscode`)**, and **22 D2 snippets** (`snippets/d.json`).
 - **Build / Run / Clean / Init commands**:
   - Smart Run (`Ctrl+Alt+N` / toolbar ▶ — runs `dub run` for executables, `dub test` for libraries, `rdmd` for standalone files)
@@ -37,17 +37,17 @@ Native **D2** code plugin (`fixn0ll.dlang-dcd`) for **Winc** (`>=0.4.0`) — **W
   - Existing `<project>/.winc/config.json`, `<project>/.winc/run.json`, and `<project>/.git/info/exclude` before merging updates.
   - Local executable discovery on `PATH`, `~/.local/bin/`, and the DUB package cache (`dcd-server`, `serve-d`, `dscanner`, `dfmt`, `dub`, `dmd`, `ldc2`, `rdmd`).
 - **Files written:**
-  - `<project>/.winc/config.json` — merged `importPaths`, `dscanner`, and `dfmt` settings (when `autoConfigureProject` is enabled or **D: Configure Project for DCD** is run).
+  - `<project>/.winc/config.json` — merged `importPaths`, `dscanner`, and `dfmt` settings (when `autoConfigureProject` is enabled using static fallback paths only, or when **D: Configure Project for DCD** is run explicitly to invoke `dub describe`). Existing user-configured `importPaths`, custom paths, and `enabled: false` overrides are preserved.
   - `<project>/.winc/run.json` — `debug` launch entry for executable DUB projects (only when not already defined by the user).
   - `<project>/.git/info/exclude` — appends `.winc/` locally so machine-specific paths are not committed (when `autoGitExcludeWinc` is enabled).
   - `~/.local/bin/` — stores downloaded/installed `dcd-server`, `dcd-client`, `dcd-stdlib.txt`, `serve-d`, `dfmt`, `dscanner`, and (on Windows) the compiled `dcd-server.exe` proxy **only** when explicitly invoked via commands/install button (or when the user enables `autoDownloadDcd`).
   - On Windows, installing tools may add `~/.local/bin` to the user `PATH` environment variable in `HKCU\Environment`.
 - **Network access:**
   - **No telemetry, no analytics, and no project code is ever uploaded.**
-  - External network requests happen **only** when you click Winc's install button, run an install/update command, or explicitly opt into `autoDownloadDcd: true`:
+  - External network requests happen **only** when you click Winc's install button, run an explicit command, or opt into `autoDownloadDcd: true`:
     - `https://api.github.com/repos/dlang-community/DCD/releases/latest` and its GitHub Releases asset download URL.
     - `https://api.github.com/repos/Pure-D/serve-d/releases/latest` and its GitHub Releases asset download URL.
-    - The DUB registry (via `dub`) when running **D: Install / Update dfmt & dscanner**.
+    - The DUB registry (via `dub`) when running **D: Install / Update dfmt & dscanner**, or when running explicit DUB commands (**D: Configure Project for DCD**, **D: DUB Build/Test/Run**, **D: Run (Smart)**) with `skipRegistry` disabled. Automatic configuration never runs `dub`.
 - **Prebuilt binaries:**
   - Compiled cleanly from `plugins/dlang-dcd/src/winc_dlang_plugin.d` across all 6 targets (`windows-x64`, `windows-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`) by GitHub Actions using LDC 1.43.0 ([`../../.github/workflows/release.yml`](https://github.com/fixn0ll/winc-dlang-dcd/blob/main/.github/workflows/release.yml)).
 

@@ -4,7 +4,7 @@
   "setting.autoDownloadDcd.title": "Auto-download DCD",
   "setting.autoDownloadDcd.description": "Off by default. When enabled, automatically downloads the latest dcd-server and dcd-client from GitHub Releases into ~/.local/bin when missing. Otherwise use Winc's install prompt or command palette.",
   "setting.autoConfigureProject.title": "Auto-configure D/DUB projects",
-  "setting.autoConfigureProject.description": "Automatically update .winc/config.json with DUB importPaths, dscanner, and dfmt settings and watch DUB manifests for changes.",
+  "setting.autoConfigureProject.description": "Automatically update .winc/config.json using static fallback import paths (never runs dub describe or accesses the network) and watch manifests while preserving user edits. Run 'D: Configure Project for DCD' to invoke dub describe.",
   "setting.autoGitExcludeWinc.title": "Exclude .winc/ in Git locally",
   "setting.autoGitExcludeWinc.description": "Automatically append .winc/ to .git/info/exclude so local machine paths are not committed.",
   "setting.compiler.title": "Default compiler",
