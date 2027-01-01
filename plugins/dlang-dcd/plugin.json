@@ -47,34 +47,34 @@
     ],
     "binaries": {
       "macos-arm64": {
-        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.2/winc-dlang-plugin-macos-arm64.zip",
-        "sha256": "6da0c306b0850f82ced34d7611a66f798e9b8653cc9af02470fd960b05b2d3dd",
-        "size": 545004
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.3/winc-dlang-plugin-macos-arm64.zip",
+        "sha256": "4de325d6302d4a38457a7ba1916bd353497cd2596517e768ca98da6a0515892f",
+        "size": 551972
       },
       "macos-x64": {
-        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.2/winc-dlang-plugin-macos-x64.zip",
-        "sha256": "56e102342296379bc87e427b265eedfab437960605503111f01d0131db49bac9",
-        "size": 566077
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.3/winc-dlang-plugin-macos-x64.zip",
+        "sha256": "e8b7cc1b2fe98d7fa57bdc6bf23cef2e5412280412f1c3bb0f96d3c0e2180ac2",
+        "size": 572922
       },
       "linux-arm64": {
-        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.2/winc-dlang-plugin-linux-arm64.zip",
-        "sha256": "9d152a101a4e01f3fc11e17e28970283491efa0e2ea6f960eb42ad51b72725a9",
-        "size": 614051
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.3/winc-dlang-plugin-linux-arm64.zip",
+        "sha256": "1c7f6106fda0c7124eddadcd7a3113a4c04edcc9773c9dd61ac2df3df5a44876",
+        "size": 619450
       },
       "linux-x64": {
-        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.2/winc-dlang-plugin-linux-x64.zip",
-        "sha256": "90890162a4492bd0c25014d5c5b706d35ec39807338af0380509065534e6899e",
-        "size": 611346
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.3/winc-dlang-plugin-linux-x64.zip",
+        "sha256": "be663fa64593fa0ff07ae89db9e74eeb506eca606a43efa5abba4146da098b1e",
+        "size": 618563
       },
       "windows-arm64": {
-        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.2/winc-dlang-plugin-windows-arm64.zip",
-        "sha256": "2d81c9400d8415333cc305cfbee7d1839eae8d2b037c9ff48cbf33c254d6cad9",
-        "size": 474250
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.3/winc-dlang-plugin-windows-arm64.zip",
+        "sha256": "a331872a064e0375d4d10f5b4e82cc82124f83d4ffe800945e6b14b03d19133a",
+        "size": 480714
       },
       "windows-x64": {
-        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.2/winc-dlang-plugin-windows-x64.zip",
-        "sha256": "ac43b721d4cbea58e80f347af7c658872e3ede06cc42120745d67aee4a1ab2bf",
-        "size": 518239
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.3/winc-dlang-plugin-windows-x64.zip",
+        "sha256": "7cb002970b58b0d071b4a815323dc54f6c0c3c9aec46ade2bae6b31f8584d28b",
+        "size": 523640
       }
     }
   },
