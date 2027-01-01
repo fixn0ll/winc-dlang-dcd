@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- Passed `dubConfiguration` via the `DLANG_DUB_CONFIG` environment variable instead of CLI `--config` arguments (fixing Winc's PowerShell error `The value of ${setting:dubConfiguration} can't be passed safely to this shell.` when `dubConfiguration` is empty on `dub run`, `dub test`, `dub build`, `dub init`, and setup commands).
+- Added `--config=<value>` CLI parsing alongside `--config <value>` (both override `DLANG_DUB_CONFIG`).
+
 ## 0.4.1
 
 - Changed automatic project configuration (`autoConfigureProject`) to use static fallback import paths only (`dub.json` `importPaths`/`sourcePaths`, `dub.selections.json`, local DUB cache, and compiler stdlib) — it no longer runs `dub describe` automatically when opening a file, preventing untrusted `preGenerateCommands` execution or network access.

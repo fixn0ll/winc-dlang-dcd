@@ -5,7 +5,7 @@
   "license": "MIT",
   "id": "fixn0ll.dlang-dcd",
   "name": "%plugin.name%",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "winc": ">=0.4.0",
   "description": "%plugin.description%",
   "platforms": [
@@ -47,34 +47,34 @@
     ],
     "binaries": {
       "macos-arm64": {
-        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.1/winc-dlang-plugin-macos-arm64.zip",
-        "sha256": "35f4e7b414ebc510b4d11770021e530c8a94426c5e51254c3a4e7f96ab827cea",
-        "size": 544960
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.2/winc-dlang-plugin-macos-arm64.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size": 1
       },
       "macos-x64": {
-        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.1/winc-dlang-plugin-macos-x64.zip",
-        "sha256": "c32fa3d9e6b634c8ad89904e22f3350edafd741fa0722392e1996fabd4eac716",
-        "size": 566032
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.2/winc-dlang-plugin-macos-x64.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size": 1
       },
       "linux-arm64": {
-        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.1/winc-dlang-plugin-linux-arm64.zip",
-        "sha256": "f7188252622510c8838611f650effc9307434eb50e36a2fcf5fed349be9024cd",
-        "size": 613997
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.2/winc-dlang-plugin-linux-arm64.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size": 1
       },
       "linux-x64": {
-        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.1/winc-dlang-plugin-linux-x64.zip",
-        "sha256": "9600052bc3c5cd5076b59b5e4c8d434b5c5fbb65fe6a307e261268159ed643f6",
-        "size": 611066
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.2/winc-dlang-plugin-linux-x64.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size": 1
       },
       "windows-arm64": {
-        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.1/winc-dlang-plugin-windows-arm64.zip",
-        "sha256": "6e9ad22aa2a5b540c1fff4245ca9f2cf4ac12af55983e88f2b59a14d973a95e3",
-        "size": 474205
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.2/winc-dlang-plugin-windows-arm64.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size": 1
       },
       "windows-x64": {
-        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.1/winc-dlang-plugin-windows-x64.zip",
-        "sha256": "5ce5cf8fc59f64e60f40d6cb8306813861036aecc67f54adf749d946545fd412",
-        "size": 518107
+        "url": "https://github.com/fixn0ll/winc-dlang-dcd/releases/download/v0.4.2/winc-dlang-plugin-windows-x64.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size": 1
       }
     }
   },
@@ -269,10 +269,11 @@
           "${file:path}",
           "--compiler",
           "${setting:compiler}",
-          "--config",
-          "${setting:dubConfiguration}",
           "${setting:skipRegistry}"
         ],
+        "env": {
+          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}"
+        },
         "in": "terminal",
         "save": "all",
         "when": {
@@ -315,10 +316,11 @@
           "${project:root}",
           "--compiler",
           "${setting:compiler}",
-          "--config",
-          "${setting:dubConfiguration}",
           "${setting:skipRegistry}"
         ],
+        "env": {
+          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}"
+        },
         "cwd": "${project:root}",
         "in": "background",
         "save": "all",
@@ -345,10 +347,11 @@
           "${project:root}",
           "--compiler",
           "${setting:compiler}",
-          "--config",
-          "${setting:dubConfiguration}",
           "${setting:skipRegistry}"
         ],
+        "env": {
+          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}"
+        },
         "cwd": "${project:root}",
         "in": "terminal",
         "save": "all",
@@ -375,10 +378,11 @@
           "${project:root}",
           "--compiler",
           "${setting:compiler}",
-          "--config",
-          "${setting:dubConfiguration}",
           "${setting:skipRegistry}"
         ],
+        "env": {
+          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}"
+        },
         "cwd": "${project:root}",
         "in": "terminal",
         "save": "all",
@@ -427,10 +431,11 @@
           "${project:root}",
           "--compiler",
           "${setting:compiler}",
-          "--config",
-          "${setting:dubConfiguration}",
           "${setting:skipRegistry}"
         ],
+        "env": {
+          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}"
+        },
         "in": "terminal"
       },
       {
@@ -448,10 +453,11 @@
           "${project:root}",
           "--compiler",
           "${setting:compiler}",
-          "--config",
-          "${setting:dubConfiguration}",
           "${setting:skipRegistry}"
         ],
+        "env": {
+          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}"
+        },
         "in": "terminal"
       },
       {

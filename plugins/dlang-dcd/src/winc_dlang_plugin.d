@@ -57,7 +57,7 @@ else
 
 enum string DCD_RELEASES_API = "https://api.github.com/repos/dlang-community/DCD/releases/latest";
 enum string SERVED_RELEASES_API = "https://api.github.com/repos/Pure-D/serve-d/releases/latest";
-enum string USER_AGENT = "winc-dlang-dcd/0.4.1";
+enum string USER_AGENT = "winc-dlang-dcd/0.4.2";
 
 // ponytail: DCD v0.19.6 (and master) has four Windows LSP bugs:
 //   1. jsonrpc.d mixes fgetc() in _O_TEXT mode with stdin.rawRead() which flips
@@ -3483,7 +3483,7 @@ int main(string[] args)
     bool gitExclude = true;
     bool skipRegistry = false;
     string compiler = "dmd";
-    string dubConfig = "";
+    string dubConfig = environment.get("DLANG_DUB_CONFIG", "").strip();
     string dubSubcmd = "";
     string mode;
     string target;
@@ -3503,6 +3503,8 @@ int main(string[] args)
             compiler = args[++i];
         else if (a == "--config" && i + 1 < args.length && !args[i + 1].startsWith("--"))
             dubConfig = args[++i];
+        else if (a.startsWith("--config="))
+            dubConfig = a["--config=".length .. $].strip();
         else if (a == "--self-test")
             mode = "self-test";
         else if (a == "--install-dcd" || a == "--install")
