@@ -34,10 +34,11 @@ Native **D2** code plugin (`fixn0ll.dlang-dcd`) for **Winc** (`>=0.4.0`) — **W
 - **Files read:**
   - Project manifests and configs: `dub.json`, `dub.sdl`, `dub.selections.json`, `dscanner.ini`, `.dscanner.ini`.
   - Compiler configuration for stdlib discovery: DMD/LDC `sc.ini` (Windows) and `dmd.conf` (Linux/macOS, including `/etc/dmd.conf`).
-  - Existing `<project>/.winc/config.json`, `<project>/.winc/run.json`, and `<project>/.git/info/exclude` before merging updates.
-  - Local executable discovery on `PATH`, `~/.local/bin/`, and the DUB package cache (`dcd-server`, `serve-d`, `dscanner`, `dfmt`, `dub`, `dmd`, `ldc2`, `rdmd`).
+  - Existing `<project>/.winc/config.json`, `<project>/.winc/run.json`, `<project>/.git` (for worktree/submodule detection with `HEAD` verification), and `<project>/.git/info/exclude` before merging updates.
+  - Network/UNC/NT/device paths (`\\host\share`, `//host/share`, `\\?\UNC\...`, `\??\...`, `\\.\...`) referenced in untrusted project manifests or `.git` files are rejected before any filesystem check unless strictly inside the project root or DUB package cache.
+  - Local executable discovery on `PATH`, `~/.local/bin/`, and the DUB package cache (`$DUB_HOME/packages`, `%LOCALAPPDATA%\dub\packages`, `~/.dub/packages`) for `dcd-server`, `serve-d`, `dscanner`, `dfmt`, `dub`, `dmd`, `ldc2`, and `rdmd`.
 - **Files written:**
-  - `<project>/.winc/config.json` — merged `importPaths`, `dscanner`, and `dfmt` settings (when `autoConfigureProject` is enabled using static fallback paths only, or when **D: Configure Project for DCD** is run explicitly to invoke `dub describe`). Existing user-configured `importPaths`, custom paths, and `enabled: false` overrides are preserved.
+  - `<project>/.winc/config.json` — merged `importPaths`, `dscanner`, and `dfmt` settings (when `autoConfigureProject` is enabled using static fallback paths only, or when **D: Configure Project for DCD** is run explicitly to invoke `dub describe`). Existing user-configured `importPaths` outside DUB cache roots, custom paths, and `enabled: false` overrides are preserved; stale dependency version paths inside DUB cache roots are pruned on refresh.
   - `<project>/.winc/run.json` — `debug` launch entry for executable DUB projects (only when not already defined by the user).
   - `<project>/.git/info/exclude` — appends `.winc/` locally so machine-specific paths are not committed (when `autoGitExcludeWinc` is enabled).
   - `~/.local/bin/` — stores downloaded/installed `dcd-server`, `dcd-client`, `dcd-stdlib.txt`, `serve-d`, `dfmt`, `dscanner`, and (on Windows) the compiled `dcd-server.exe` proxy **only** when explicitly invoked via commands/install button (or when the user enables `autoDownloadDcd`).

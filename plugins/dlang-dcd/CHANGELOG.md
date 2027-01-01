@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.3
+
+- Blocked Windows UNC, network, and NT/device paths (`\\...`, `//...`, `\/`, `/\`, `\\?\UNC\...`, `\??\...`, `\\.\...`) in untrusted `dub.json`, `dub.selections.json`, `dub describe`, and `.git` `gitdir:` entries before any filesystem access unless strictly inside the project root or DUB cache.
+- Validated `dub.selections.json` package names/versions as safe path segments, verified `HEAD` exists in `.git` `gitdir:` targets before writing `info/exclude`, and restricted generated `.winc/run.json` `targetName`/`targetPath`/`workingDirectory` values strictly inside the project root.
+- Removed automatic `~/.local/bin/dcd-stdlib.txt` creation during `setupProject` so `~/.local/bin/` is only written during explicit installs (or opt-in `autoDownloadDcd`).
+- Pruned stale dependency version paths inside DUB cache roots (`$DUB_HOME/packages`, `%LOCALAPPDATA%\dub\packages`, `~/.dub/packages`, `<project>/.dub/packages`) from `.winc/config.json` while preserving all user-configured `importPaths` outside cache roots.
+- Passed `--compiler "${setting:compiler}"` to `install-tools` with automatic `dmd` → `ldc2` fallback (fixes macOS/Linux ARM64 where DMD is unavailable).
+- Updated `manifestWatcherLoop` to refresh with `force = true` on timestamp changes (avoiding missed refreshes on coarse FS clocks), respected `DUB_HOME` and `XDG_CONFIG_HOME`, quoted `--config` values containing spaces in generated debug build commands, bounded/validated `Content-Length` headers, removed unused `button.runFile` locale key, and cleared all `dscanner --styleCheck` warnings.
+
 ## 0.4.2
 
 - Passed `dubConfiguration` via the `DLANG_DUB_CONFIG` environment variable instead of CLI `--config` arguments (fixing Winc's PowerShell error `The value of ${setting:dubConfiguration} can't be passed safely to this shell.` when `dubConfiguration` is empty on `dub run`, `dub test`, `dub build`, `dub init`, and setup commands).

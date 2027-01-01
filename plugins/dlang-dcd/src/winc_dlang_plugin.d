@@ -57,7 +57,7 @@ else
 
 enum string DCD_RELEASES_API = "https://api.github.com/repos/dlang-community/DCD/releases/latest";
 enum string SERVED_RELEASES_API = "https://api.github.com/repos/Pure-D/serve-d/releases/latest";
-enum string USER_AGENT = "winc-dlang-dcd/0.4.2";
+enum string USER_AGENT = "winc-dlang-dcd/0.4.3";
 
 // ponytail: DCD v0.19.6 (and master) has four Windows LSP bugs:
 //   1. jsonrpc.d mixes fgetc() in _O_TEXT mode with stdin.rawRead() which flips
@@ -153,8 +153,18 @@ private bool readHeader(int fd, out size_t contentLength)
         auto colon = line.indexOf(':');
         if (colon >= 0 && line[0 .. colon].strip().toLower() == "content-length")
         {
-            contentLength = line[colon + 1 .. $].strip().to!size_t;
-            found = true;
+            try
+            {
+                auto parsed = line[colon + 1 .. $].strip().to!size_t;
+                if (parsed > 64 * 1024 * 1024)
+                    return false;
+                contentLength = parsed;
+                found = true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
         if (nl < 0)
             break;
@@ -753,6 +763,171 @@ private string normEnvPathEntry(string raw)
     return normKey(s);
 }
 
+private bool isPathSlash(char c)
+{
+    return c == '/' || c == '\\';
+}
+
+private bool isWindowsDeviceOrNtPath(string raw)
+{
+    auto p = raw.stripLeft();
+    if (p.length >= 3 && isPathSlash(p[0]) && p[1] == '?' && p[2] == '?'
+        && (p.length == 3 || isPathSlash(p[3])))
+        return true;
+    if (p.length >= 3 && isPathSlash(p[0]) && isPathSlash(p[1]) && (p[2] == '?' || p[2] == '.')
+        && (p.length == 3 || isPathSlash(p[3])))
+        return true;
+    return false;
+}
+
+private bool isWindowsNetworkOrDevicePath(string raw)
+{
+    auto p = raw.stripLeft();
+    if (isWindowsDeviceOrNtPath(p))
+        return true;
+    return p.length >= 2 && isPathSlash(p[0]) && isPathSlash(p[1]);
+}
+
+private string normalizeUncLexical(string path)
+{
+    auto rest = path[2 .. $];
+    string[] parts;
+    size_t i = 0;
+    while (i < rest.length)
+    {
+        while (i < rest.length && isPathSlash(rest[i]))
+            ++i;
+        if (i >= rest.length)
+            break;
+        size_t start = i;
+        while (i < rest.length && !isPathSlash(rest[i]))
+            ++i;
+        auto seg = rest[start .. i];
+        if (seg == ".")
+            continue;
+        if (seg == "..")
+        {
+            if (parts.length > 2)
+                parts = parts[0 .. $ - 1];
+            continue;
+        }
+        parts ~= seg;
+    }
+    if (!parts.length)
+        return `\\`;
+    return `\\` ~ joinStrings(parts, `\`);
+}
+
+private string canonicalComparePath(string path)
+{
+    if (!path.length)
+        return "";
+    // Check UNC prefix before buildNormalizedPath (POSIX collapses leading // to /).
+    bool isWinUnc = path.length >= 2 && isPathSlash(path[0]) && isPathSlash(path[1]);
+    if (isWinUnc)
+        return normalizeUncLexical(path).toLower();
+
+    auto p = buildNormalizedPath(path);
+    version (Windows)
+    {
+        p = replaceAllStr(p, "/", `\`);
+        while (p.length > 1 && p[$ - 1] == '\\')
+        {
+            if (p.length == 3 && p[1] == ':' && p[2] == '\\')
+                break;
+            p = p[0 .. $ - 1];
+        }
+        return p.toLower();
+    }
+    else
+    {
+        while (p.length > 1 && p[$ - 1] == '/')
+            p = p[0 .. $ - 1];
+        return p;
+    }
+}
+
+private bool isPathWithinRoot(string candidate, string root)
+{
+    auto c = canonicalComparePath(candidate);
+    auto r = canonicalComparePath(root);
+    if (!c.length || !r.length)
+        return false;
+    if (c == r)
+        return true;
+    if (!c.startsWith(r))
+        return false;
+    return isPathSlash(r[$ - 1]) || (c.length > r.length && isPathSlash(c[r.length]));
+}
+
+private bool isPathWithinAnyRoot(string candidate, string[] roots)
+{
+    foreach (r; roots)
+    {
+        if (isPathWithinRoot(candidate, r))
+            return true;
+    }
+    return false;
+}
+
+private bool isSafeDubPathSegment(string seg)
+{
+    if (!seg.length || seg == "." || seg == "..")
+        return false;
+    foreach (char c; seg)
+    {
+        if (c == '/' || c == '\\' || c == ':' || c == '?' || c == '*' || cast(ubyte) c < 0x20)
+            return false;
+    }
+    return true;
+}
+
+private string resolveSafeManifestPath(string baseDir, string rawPath, string[] allowedRoots)
+{
+    auto trimmed = rawPath.strip();
+    if (!trimmed.length || trimmed.canFind('\0'))
+        return null;
+    if (isWindowsDeviceOrNtPath(trimmed))
+        return null;
+
+    bool rawIsNet = isWindowsNetworkOrDevicePath(trimmed);
+    string resolved;
+    if (rawIsNet)
+    {
+        resolved = normalizeUncLexical(trimmed);
+    }
+    else
+    {
+        auto joined = buildPath(baseDir, trimmed);
+        if (isWindowsNetworkOrDevicePath(joined))
+            resolved = normalizeUncLexical(joined);
+        else
+            resolved = buildNormalizedPath(joined.absolutePath());
+    }
+
+    if (!resolved.length || isWindowsDeviceOrNtPath(resolved))
+        return null;
+    if (rawIsNet || isWindowsNetworkOrDevicePath(resolved))
+        return isPathWithinAnyRoot(resolved, allowedRoots) ? resolved : null;
+    return resolved;
+}
+
+private bool isSafeRelativeProjectSubpath(string projectRoot, string rawSubpath)
+{
+    auto trimmed = rawSubpath.strip();
+    if (!trimmed.length)
+        return true;
+    if (trimmed.canFind('\0') || isWindowsNetworkOrDevicePath(trimmed))
+        return false;
+    if (isAbsolute(trimmed) || isPathSlash(trimmed[0]))
+        return false;
+    if (trimmed.length >= 2 && trimmed[1] == ':'
+        && ((trimmed[0] >= 'A' && trimmed[0] <= 'Z') || (trimmed[0] >= 'a' && trimmed[0] <= 'z')))
+        return false;
+    auto resolved = resolveSafeManifestPath(projectRoot, trimmed, [projectRoot]);
+    return resolved.length > 0 && isPathWithinRoot(resolved, projectRoot);
+}
+
 private string makeTempDir(string prefix)
 {
     import std.uuid : randomUUID;
@@ -1277,7 +1452,7 @@ private bool installDcd(bool force, void function(string) log, out string server
     if (existing.length && !force)
     {
         auto binDir = existing.dirName;
-        ensureBinDirOnUserPath(binDir);
+        cast(void) ensureBinDirOnUserPath(binDir);
         version (Windows)
         {
             auto proxyDest = buildPath(defaultBinDir(), "dcd-server.exe");
@@ -1287,13 +1462,13 @@ private bool installDcd(bool force, void function(string) log, out string server
                 try
                 {
                     if (timeLastModified(thisExePath()) > timeLastModified(existing))
-                        compileWindowsProxy(defaultBinDir());
+                        cast(void) compileWindowsProxy(defaultBinDir());
                 }
                 catch (Exception)
                 {}
             }
             try
-                writeStdlibConf(defaultBinDir());
+                cast(void) writeStdlibConf(defaultBinDir());
             catch (Exception)
             {}
         }
@@ -1330,7 +1505,7 @@ private bool installDcd(bool force, void function(string) log, out string server
         nameMap["dcd-server"] = "dcd-server";
         nameMap["dcd-client"] = "dcd-client";
     }
-    extractArchiveBinaries(archive, binDir, nameMap);
+    cast(void) extractArchiveBinaries(archive, binDir, nameMap);
 
     version (Windows)
     {
@@ -1344,7 +1519,7 @@ private bool installDcd(bool force, void function(string) log, out string server
             if (exists(stale))
                 remove(stale);
         }
-        writeStdlibConf(binDir);
+        cast(void) writeStdlibConf(binDir);
     }
     else
     {
@@ -1375,7 +1550,7 @@ private bool installServeD(bool force, void function(string) log, out string ser
     }
     if (existing.length && !force)
     {
-        ensureBinDirOnUserPath(existing.dirName);
+        cast(void) ensureBinDirOnUserPath(existing.dirName);
         serverPath = existing;
         return false;
     }
@@ -1399,7 +1574,7 @@ private bool installServeD(bool force, void function(string) log, out string ser
 
     string[string] nameMap;
     nameMap["serve-d" ~ EXE_SUFFIX] = "serve-d" ~ EXE_SUFFIX;
-    extractArchiveBinaries(archive, binDir, nameMap);
+    cast(void) extractArchiveBinaries(archive, binDir, nameMap);
 
     serverPath = buildPath(binDir, "serve-d" ~ EXE_SUFFIX);
     if (!exists(serverPath))
@@ -1415,10 +1590,13 @@ private bool installServeD(bool force, void function(string) log, out string ser
     return true;
 }
 
-private string[] dubCacheRoots()
+private string[] dubCacheRootCandidates()
 {
     string[] roots;
     string[] candidates;
+    auto dubHome = environment.get("DUB_HOME", "").strip();
+    if (dubHome.length)
+        candidates ~= buildPath(dubHome, "packages");
     version (Windows)
     {
         auto localApp = environment.get("LOCALAPPDATA", "");
@@ -1429,12 +1607,24 @@ private string[] dubCacheRoots()
     bool[string] seen;
     foreach (c; candidates)
     {
-        auto k = normKey(c);
-        if (k !in seen && exists(c) && isDir(c))
+        auto norm = buildNormalizedPath(c);
+        auto k = normKey(norm);
+        if (k !in seen)
         {
             seen[k] = true;
-            roots ~= buildNormalizedPath(c);
+            roots ~= norm;
         }
+    }
+    return roots;
+}
+
+private string[] dubCacheRoots()
+{
+    string[] roots;
+    foreach (c; dubCacheRootCandidates())
+    {
+        if (exists(c) && isDir(c))
+            roots ~= c;
     }
     return roots;
 }
@@ -1513,12 +1703,20 @@ private string findOptionalTool(string name)
     return null;
 }
 
-private string installTools(bool force, void function(string) log)
+private string installTools(bool force, void function(string) log, string preferredCompiler = "")
 {
     auto binDir = defaultBinDir();
     if (!exists(binDir))
         mkdirRecurse(binDir);
     auto dubExe = whichExe("dub");
+    auto pref = preferredCompiler.strip();
+    string buildCompiler;
+    if (pref.length && whichExe(pref).length)
+        buildCompiler = pref;
+    else if (whichExe("dmd").length)
+        buildCompiler = "dmd";
+    else if (whichExe("ldc2").length)
+        buildCompiler = "ldc2";
     string[] installed;
 
     foreach (name; ["dfmt", "dscanner"])
@@ -1556,13 +1754,15 @@ private string installTools(bool force, void function(string) log)
                 throw new Exception("Could not locate fetched DUB package directory for " ~ name);
         }
 
-        // Re-check if the package came prebuilt, otherwise build with dmd.
+        // Re-check if the package came prebuilt, otherwise build with the available compiler.
         builtExe = findToolBinaryInPackage(pkgDir, name);
         if (!builtExe.length || force)
         {
-            log("Building " ~ name ~ " with dub build --compiler=dmd...");
+            if (!buildCompiler.length)
+                throw new Exception("Neither dmd nor ldc2 found on PATH; cannot build " ~ name);
+            log("Building " ~ name ~ " with dub build --compiler=" ~ buildCompiler ~ "...");
             auto buildRes = execute(
-                [dubExe, "build", "--compiler=dmd", "--skip-registry=all"],
+                [dubExe, "build", "--compiler=" ~ buildCompiler, "--skip-registry=all"],
                 null,
                 Config.none,
                 size_t.max,
@@ -1571,7 +1771,7 @@ private string installTools(bool force, void function(string) log)
             {
                 // Retry once without --skip-registry=all in case deps aren't cached.
                 buildRes = execute(
-                    [dubExe, "build", "--compiler=dmd"],
+                    [dubExe, "build", "--compiler=" ~ buildCompiler],
                     null,
                     Config.none,
                     size_t.max,
@@ -1801,7 +2001,7 @@ private string[] detectStdlibImportPaths()
     return outPaths;
 }
 
-private string[] extractImportPathsFromDubDescribe(JSONValue data)
+private string[] extractImportPathsFromDubDescribe(JSONValue data, string[] allowedRoots = null)
 {
     string[] result;
     bool[string] seen;
@@ -1812,15 +2012,17 @@ private string[] extractImportPathsFromDubDescribe(JSONValue data)
     {
         if (pkg.type != JSONType.object || "path" !in pkg || pkg["path"].type != JSONType.string)
             continue;
-        auto pkgPath = pkg["path"].str;
+        auto safePkgPath = resolveSafeManifestPath(".", pkg["path"].str, allowedRoots);
+        if (!safePkgPath.length)
+            continue;
         if ("importPaths" !in pkg || pkg["importPaths"].type != JSONType.array)
             continue;
         foreach (relVal; pkg["importPaths"].array)
         {
             if (relVal.type != JSONType.string)
                 continue;
-            auto full = buildNormalizedPath(buildPath(pkgPath, relVal.str).absolutePath());
-            if (!exists(full) || !isDir(full))
+            auto full = resolveSafeManifestPath(safePkgPath, relVal.str, allowedRoots);
+            if (!full.length || !exists(full) || !isDir(full))
                 continue;
             auto k = normKey(full);
             if (k !in seen)
@@ -1833,15 +2035,15 @@ private string[] extractImportPathsFromDubDescribe(JSONValue data)
     return result;
 }
 
-private string[] packageImportDirs(string pkgDir)
+private string[] packageImportDirs(string pkgDir, string[] allowedRoots)
 {
     string[] outDirs;
     bool[string] seen;
 
     void addDir(string rel)
     {
-        auto full = buildNormalizedPath(buildPath(pkgDir, rel).absolutePath());
-        if (!exists(full) || !isDir(full))
+        auto full = resolveSafeManifestPath(pkgDir, rel, allowedRoots);
+        if (!full.length || !exists(full) || !isDir(full))
             return;
         auto k = normKey(full);
         if (k !in seen)
@@ -1895,11 +2097,13 @@ private string[] fallbackImportPaths(string projectRoot)
 {
     string[] result;
     bool[string] seen;
+    auto caches = dubCacheRoots();
+    string[] allowedRoots = [projectRoot] ~ caches;
 
     void addDir(string p)
     {
-        auto norm = buildNormalizedPath(p.absolutePath());
-        if (!exists(norm) || !isDir(norm))
+        auto norm = resolveSafeManifestPath(projectRoot, p, allowedRoots);
+        if (!norm.length || !exists(norm) || !isDir(norm))
             return;
         auto k = normKey(norm);
         if (k !in seen)
@@ -1909,13 +2113,12 @@ private string[] fallbackImportPaths(string projectRoot)
         }
     }
 
-    foreach (p; packageImportDirs(projectRoot))
+    foreach (p; packageImportDirs(projectRoot, allowedRoots))
         addDir(p);
 
     auto selections = buildPath(projectRoot, "dub.selections.json");
     if (exists(selections) && isFile(selections))
     {
-        auto caches = dubCacheRoots();
         try
         {
             auto data = parseJSON(stripBom(readText(selections)));
@@ -1927,13 +2130,17 @@ private string[] fallbackImportPaths(string projectRoot)
                     auto basePkg = colon >= 0 ? name[0 .. colon] : name;
                     if (ver.type == JSONType.object && "path" in ver && ver["path"].type == JSONType.string)
                     {
-                        auto depDir = buildNormalizedPath(buildPath(projectRoot, ver["path"].str).absolutePath());
-                        foreach (p; packageImportDirs(depDir))
+                        auto depDir = resolveSafeManifestPath(projectRoot, ver["path"].str, allowedRoots);
+                        if (!depDir.length)
+                            continue;
+                        foreach (p; packageImportDirs(depDir, allowedRoots))
                             addDir(p);
                     }
                     else if (ver.type == JSONType.string)
                     {
                         auto v = ver.str;
+                        if (!isSafeDubPathSegment(basePkg) || !isSafeDubPathSegment(v))
+                            continue;
                         foreach (cache; caches)
                         {
                             string found;
@@ -1944,6 +2151,8 @@ private string[] fallbackImportPaths(string projectRoot)
                                 buildPath(cache, basePkg ~ "-" ~ v),
                             ])
                             {
+                                if (!isPathWithinRoot(cand, cache))
+                                    continue;
                                 if (exists(cand) && isDir(cand))
                                 {
                                     found = cand;
@@ -1952,7 +2161,7 @@ private string[] fallbackImportPaths(string projectRoot)
                             }
                             if (found.length)
                             {
-                                foreach (p; packageImportDirs(found))
+                                foreach (p; packageImportDirs(found, allowedRoots))
                                     addDir(p);
                                 break;
                             }
@@ -2223,10 +2432,10 @@ private string toForwardSlashes(string p)
     return replaceAllStr(p, `\`, "/");
 }
 
-private DubProjectInfo extractDubProjectInfo(JSONValue data, string projectRoot)
+private DubProjectInfo extractDubProjectInfo(JSONValue data, string projectRoot, string[] allowedRoots = null)
 {
     DubProjectInfo info;
-    info.importPaths = extractImportPathsFromDubDescribe(data);
+    info.importPaths = extractImportPathsFromDubDescribe(data, allowedRoots);
     if (data.type != JSONType.object)
         return info;
 
@@ -2319,7 +2528,7 @@ private DubProjectInfo collectProjectInfo(string projectRoot, bool allowDubDescr
                     if (start >= 0)
                     {
                         auto data = parseJSON(res.output[start .. $]);
-                        info = extractDubProjectInfo(data, projectRoot);
+                        info = extractDubProjectInfo(data, projectRoot, [projectRoot] ~ dubCacheRoots());
                     }
                 }
             }
@@ -2359,7 +2568,12 @@ private string buildDubCommandLine(string subcmd, string compiler, string dubCon
     auto line = "dub " ~ subcmd ~ " --compiler=" ~ comp;
     auto cfg = dubConfig.strip();
     if (cfg.length)
-        line ~= " --config=" ~ cfg;
+    {
+        if (cfg.canFind(' ') || cfg.canFind('\t'))
+            line ~= ` --config="` ~ cfg ~ `"`;
+        else
+            line ~= " --config=" ~ cfg;
+    }
     if (skipRegistry)
         line ~= " --skip-registry=all";
     return line;
@@ -2375,7 +2589,11 @@ private bool ensureDebugRunJson(
     auto tType = info.targetType.toLower();
     if (tType != "executable" && !(tType == "autodetect" && info.targetName.length))
         return false;
-    if (!info.targetName.length)
+    if (!info.targetName.length || !isSafeDubPathSegment(info.targetName))
+        return false;
+    if (!isSafeRelativeProjectSubpath(projectRoot, info.targetPath))
+        return false;
+    if (!isSafeRelativeProjectSubpath(projectRoot, info.workingDirectory))
         return false;
 
     auto runPath = buildPath(projectRoot, ".winc", "run.json");
@@ -2524,7 +2742,7 @@ private bool ensureGitExcludeWinc(string projectRoot)
             if (txt.startsWith("gitdir:"))
             {
                 auto target = txt["gitdir:".length .. $].strip();
-                gitDir = isAbsolute(target) ? target : buildNormalizedPath(buildPath(projectRoot, target));
+                gitDir = resolveSafeManifestPath(projectRoot, target, [projectRoot]);
             }
         }
         catch (Exception)
@@ -2533,6 +2751,9 @@ private bool ensureGitExcludeWinc(string projectRoot)
         }
     }
     if (!gitDir.length || !exists(gitDir) || !isDir(gitDir))
+        return false;
+    auto headPath = buildPath(gitDir, "HEAD");
+    if (!exists(headPath) || !isFile(headPath))
         return false;
 
     auto infoDir = buildPath(gitDir, "info");
@@ -2577,13 +2798,21 @@ private JSONValue mergeWincProjectConfig(
     string[] importPaths,
     string dscannerExe,
     string dscannerIni,
-    string dfmtExe)
+    string dfmtExe,
+    string[] managedCacheRoots = null)
 {
     JSONValue merged = (existing.type == JSONType.object) ? parseJSON(existing.toString()) : parseJSON(`{}`);
     auto lsp = ensureObject(merged, "lsp");
     auto servers = ensureObject(lsp, "servers");
     auto dcd = ensureObject(servers, "dcd-server");
     auto initOpts = ensureObject(dcd, "initializationOptions");
+
+    bool[string] newPathSet;
+    foreach (p; importPaths)
+    {
+        if (p.length)
+            newPathSet[normKey(p)] = true;
+    }
 
     JSONValue[] pathVals;
     bool[string] seenPaths;
@@ -2594,6 +2823,9 @@ private JSONValue mergeWincProjectConfig(
             if (val.type != JSONType.string || !val.str.length)
                 continue;
             auto k = normKey(val.str);
+            // Prune stale DUB cache entries while preserving all user-configured paths outside cache roots.
+            if (managedCacheRoots.length && isPathWithinAnyRoot(val.str, managedCacheRoots) && (k !in newPathSet))
+                continue;
             if (k !in seenPaths)
             {
                 seenPaths[k] = true;
@@ -2758,15 +2990,6 @@ private bool setupProject(
     if (gitExclude)
         excludedAdded = ensureGitExcludeWinc(projectRoot);
 
-    auto stdlibConf = buildPath(defaultBinDir(), "dcd-stdlib.txt");
-    if (!exists(stdlibConf))
-    {
-        try
-            writeStdlibConf(defaultBinDir());
-        catch (Exception)
-        {}
-    }
-
     auto configPath = buildPath(projectRoot, ".winc", "config.json");
     if (!force && projectConfigIsFresh(projectRoot, configPath))
     {
@@ -2808,7 +3031,8 @@ private bool setupProject(
     auto dscannerIni = findDscannerConfig(projectRoot);
     auto dfmtExe = findOptionalTool("dfmt");
 
-    auto merged = mergeWincProjectConfig(existing, importPaths, dscannerExe, dscannerIni, dfmtExe);
+    auto managedCaches = dubCacheRootCandidates() ~ [buildNormalizedPath(buildPath(projectRoot, ".dub", "packages"))];
+    auto merged = mergeWincProjectConfig(existing, importPaths, dscannerExe, dscannerIni, dfmtExe, managedCaches);
     bool cfgChanged = (merged.toString() != existing.toString()) || !exists(configPath);
     if (!cfgChanged)
     {
@@ -2863,7 +3087,7 @@ private void dubInitProject(string targetDir, bool gitExclude, void function(str
             throw new Exception("dub init failed: " ~ res.output.strip());
     }
     string summary;
-    setupProject(dir, true, gitExclude, log, summary, compiler, dubConfig, skipRegistry, true);
+    cast(void) setupProject(dir, true, gitExclude, log, summary, compiler, dubConfig, skipRegistry, true);
     log(summary);
 }
 
@@ -2995,8 +3219,18 @@ private bool readRpcMessage(int fd, out JSONValue msg)
         auto colon = line.indexOf(':');
         if (colon >= 0 && line[0 .. colon].strip().toLower() == "content-length")
         {
-            contentLength = line[colon + 1 .. $].strip().to!size_t;
-            found = true;
+            try
+            {
+                auto parsed = line[colon + 1 .. $].strip().to!size_t;
+                if (parsed > 64 * 1024 * 1024)
+                    return false;
+                contentLength = parsed;
+                found = true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
         if (nl < 0)
             break;
@@ -3020,7 +3254,7 @@ private void sendRpc(string method, JSONValue params)
     auto bodyText = envelope.toString();
     auto frame = "Content-Length: " ~ bodyText.length.to!string ~ "\r\n\r\n" ~ bodyText;
     synchronized (g_sendMutex)
-        rawWriteAll(stdout.fileno, cast(const(ubyte)[]) frame);
+        cast(void) rawWriteAll(stdout.fileno, cast(const(ubyte)[]) frame);
 }
 
 private void notify(string message, string level = "info")
@@ -3103,7 +3337,7 @@ private void runBootstrap(string target, bool triggerInstall)
         try
         {
             string serverPath;
-            if (installDcd(false, (string m) {}, serverPath))
+            if (installDcd(false, (string) {}, serverPath))
                 notify("DCD LSP installed to " ~ serverPath.dirName);
         }
         catch (Exception e)
@@ -3117,7 +3351,7 @@ private void runBootstrap(string target, bool triggerInstall)
         try
         {
             string summary;
-            if (setupProject(root, false, doGitExclude, (string m) {}, summary, compiler, dubConfig, skipRegistry, false))
+            if (setupProject(root, false, doGitExclude, (string) {}, summary, compiler, dubConfig, skipRegistry, false))
                 notify(summary);
         }
         catch (Exception e)
@@ -3174,7 +3408,7 @@ private void manifestWatcherLoop()
             try
             {
                 string summary;
-                if (setupProject(root, false, doGitExclude, (string m) {}, summary, compiler, dubConfig, skipRegistry, false))
+                if (setupProject(root, true, doGitExclude, (string) {}, summary, compiler, dubConfig, skipRegistry, false))
                     notify(summary);
             }
             catch (Exception e)
@@ -3342,7 +3576,7 @@ private int runSelfTest()
     // Broken JSON must never be overwritten.
     write(cfg, "{broken json");
     string summary;
-    assert(!setupProject(tmp, true, false, (string m) {}, summary));
+    assert(!setupProject(tmp, true, false, (string) {}, summary));
     assert(summary.indexOf("Failed to parse") >= 0);
     assert(readText(cfg) == "{broken json");
 
@@ -3361,6 +3595,7 @@ private int runSelfTest()
     // Git info/exclude idempotency.
     auto gitInfo = buildPath(tmp, ".git", "info");
     mkdirRecurse(gitInfo);
+    write(buildPath(tmp, ".git", "HEAD"), "ref: refs/heads/main\n");
     assert(ensureGitExcludeWinc(tmp));
     assert(!ensureGitExcludeWinc(tmp));
     assert(readText(buildPath(gitInfo, "exclude")).canFind(".winc/"));
@@ -3447,6 +3682,128 @@ private int runSelfTest()
     assert(ensureDebugRunJson(tmp, exeInfo, "ldc2", "app-debug", true));
     auto customRun = parseJSON(readText(runJsonPath));
     assert(customRun["debug"].array[0]["build"].str == "dub build --compiler=ldc2 --config=app-debug --skip-registry=all");
+    assert(buildDubCommandLine("build", "ldc2", "my config", true) == `dub build --compiler=ldc2 --config="my config" --skip-registry=all`);
+
+    // Windows network / UNC / NT / device path rejection.
+    string[] badNetPaths = [
+        `\\attacker\share`,
+        `//attacker/share`,
+        `\/attacker/share`,
+        `/\attacker\share`,
+        `\\?\UNC\attacker\share`,
+        `//?/UNC/attacker/share`,
+        `\??\UNC\attacker\share`,
+        `/??/UNC/attacker/share`,
+        `\\.\pipe\test`,
+        `\??\C:\Windows`,
+    ];
+    foreach (bad; badNetPaths)
+    {
+        assert(isWindowsNetworkOrDevicePath(bad), bad);
+        assert(resolveSafeManifestPath(tmp, bad, [tmp]) is null, bad);
+    }
+    assert(isWindowsDeviceOrNtPath(`\\?\UNC\attacker\share`));
+    assert(isWindowsDeviceOrNtPath(`\??\C:\Windows`));
+    assert(isWindowsDeviceOrNtPath(`\\.\pipe\test`));
+    assert(!isWindowsNetworkOrDevicePath(`source`));
+
+    // UNC project root allows paths inside itself, rejects sibling shares and traversal.
+    auto uncRoot = `\\nas\team\proj`;
+    assert(resolveSafeManifestPath(uncRoot, `source`, [uncRoot]) == `\\nas\team\proj\source`);
+    assert(resolveSafeManifestPath(uncRoot, `\\nas\team\proj\source`, [uncRoot]) == `\\nas\team\proj\source`);
+    assert(resolveSafeManifestPath(uncRoot, `//nas/team/proj/source`, [uncRoot]) == `\\nas\team\proj\source`);
+    assert(resolveSafeManifestPath(uncRoot, `\\nas\team\proj2\source`, [uncRoot]) is null);
+    assert(resolveSafeManifestPath(uncRoot, `\\evil\share`, [uncRoot]) is null);
+    assert(resolveSafeManifestPath(uncRoot, `..\other\source`, [uncRoot]) is null);
+
+    // Local relative paths including sibling dirs remain valid.
+    assert(resolveSafeManifestPath(tmp, "source", [tmp]) == buildNormalizedPath(srcDir));
+    assert(resolveSafeManifestPath(tmp, "../sibling", [tmp]).length > 0);
+
+    // dub.selections.json segment validation.
+    assert(isSafeDubPathSegment("bindbc-allegro5"));
+    assert(isSafeDubPathSegment("1.2.3+beta.1"));
+    assert(isSafeDubPathSegment("~master"));
+    foreach (badSeg; [`\\host\share`, `//host/share`, `\??\UNC\a\b`, `../x`, `..`, `.`, `a:b`, `a*b`, `a?b`, ""])
+        assert(!isSafeDubPathSegment(badSeg), badSeg);
+
+    // Malicious dub.json and dub.selections.json must yield only valid local paths.
+    auto secProj = buildPath(tmp, "sec-proj");
+    auto secSrc = buildPath(secProj, "source");
+    mkdirRecurse(secSrc);
+    write(buildPath(secProj, "dub.json"), `{
+        "name": "sec",
+        "importPaths": ["source", "\\\\127.0.0.1\\bad", "//127.0.0.1/bad", "\\\\?\\UNC\\127.0.0.1\\bad", "\\??\\UNC\\127.0.0.1\\bad"]
+    }`);
+    write(buildPath(secProj, "dub.selections.json"), `{
+        "fileVersion": 1,
+        "versions": {
+            "ext": {"path": "\\\\127.0.0.1\\bad"},
+            "\\\\127.0.0.1\\bad": "1.0.0",
+            "foo": "//127.0.0.1/bad"
+        }
+    }`);
+    auto secPaths = fallbackImportPaths(secProj);
+    assert(secPaths == [buildNormalizedPath(secSrc)], secPaths.to!string);
+
+    // .git file validation: reject network gitdir and non-git directories lacking HEAD.
+    auto gitFileProj = buildPath(tmp, "git-file-proj");
+    mkdirRecurse(gitFileProj);
+    write(buildPath(gitFileProj, ".git"), "gitdir: \\\\127.0.0.1\\bad\n");
+    assert(!ensureGitExcludeWinc(gitFileProj));
+    auto fakeGitDir = buildPath(tmp, "not-a-git-dir");
+    mkdirRecurse(fakeGitDir);
+    write(buildPath(gitFileProj, ".git"), "gitdir: " ~ fakeGitDir ~ "\n");
+    assert(!ensureGitExcludeWinc(gitFileProj));
+    assert(!exists(buildPath(fakeGitDir, "info", "exclude")));
+
+    // ensureDebugRunJson rejects unsafe targetPath, workingDirectory, and targetName.
+    DubProjectInfo badExe = exeInfo;
+    badExe.targetPath = `\\evil\share`;
+    assert(!ensureDebugRunJson(secProj, badExe));
+    badExe = exeInfo;
+    badExe.targetPath = `../../outside`;
+    assert(!ensureDebugRunJson(secProj, badExe));
+    badExe = exeInfo;
+    badExe.targetPath = `C:\Windows\System32`;
+    assert(!ensureDebugRunJson(secProj, badExe));
+    badExe = exeInfo;
+    badExe.workingDirectory = `\\evil\share`;
+    assert(!ensureDebugRunJson(secProj, badExe));
+    badExe = exeInfo;
+    badExe.targetName = `../evil`;
+    assert(!ensureDebugRunJson(secProj, badExe));
+
+    // mergeWincProjectConfig prunes stale DUB cache dependency versions while keeping user paths.
+    auto fakeCache = buildNormalizedPath(buildPath(tmp, "dub-cache"));
+    auto oldDep = buildNormalizedPath(buildPath(fakeCache, "foo", "1.0.0", "foo", "source"));
+    auto newDep = buildNormalizedPath(buildPath(fakeCache, "foo", "2.0.0", "foo", "source"));
+    auto cacheCfg = parseJSON(`{"lsp":{"servers":{"dcd-server":{"initializationOptions":{"importPaths":[`
+        ~ JSONValue(oldDep).toString() ~ `,"/user/custom"]}}}}}`);
+    auto pruned = mergeWincProjectConfig(cacheCfg, [newDep], null, null, null, [fakeCache]);
+    auto prunedPaths = pruned["lsp"]["servers"]["dcd-server"]["initializationOptions"]["importPaths"].array;
+    assert(prunedPaths.length == 2);
+    assert(prunedPaths[0].str == "/user/custom");
+    assert(prunedPaths[1].str == newDep);
+
+    // setupProject must not write dcd-stdlib.txt into ~/.local/bin.
+    auto origHome = environment.get("HOME", null);
+    auto origProfile = environment.get("USERPROFILE", null);
+    auto fakeHome = buildPath(tmp, "fake-home");
+    mkdirRecurse(fakeHome);
+    environment["HOME"] = fakeHome;
+    version (Windows)
+        environment["USERPROFILE"] = fakeHome;
+    scope (exit)
+    {
+        if (origHome !is null)
+            environment["HOME"] = origHome;
+        if (origProfile !is null)
+            environment["USERPROFILE"] = origProfile;
+    }
+    string setupSum;
+    assert(setupProject(secProj, true, false, (string) {}, setupSum));
+    assert(!exists(buildPath(fakeHome, ".local", "bin", "dcd-stdlib.txt")));
 
     // Verify embedded Windows LSP proxy source compiles cleanly.
     verifyWindowsProxyCompiles();
@@ -3582,7 +3939,7 @@ int main(string[] args)
                 return 0;
             }
         case "install-tools":
-            writeln(installTools(force, log));
+            writeln(installTools(force, log, compiler));
             return 0;
         case "reinstall-proxy":
             {

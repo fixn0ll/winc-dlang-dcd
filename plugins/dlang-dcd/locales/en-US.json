@@ -27,7 +27,6 @@
   "command.installTools": "D: Install / Update dfmt & dscanner",
   "command.reinstallProxy": "D: Rebuild Windows DCD Proxy",
   "button.run": "Run",
-  "button.runFile": "Run File",
   "button.dubBuild": "DUB Build",
   "button.dubTest": "DUB Test",
   "menu.run": "Run (DUB / rdmd)",

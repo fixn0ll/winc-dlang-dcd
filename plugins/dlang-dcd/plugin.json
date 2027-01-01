@@ -5,7 +5,7 @@
   "license": "MIT",
   "id": "fixn0ll.dlang-dcd",
   "name": "%plugin.name%",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "winc": ">=0.4.0",
   "description": "%plugin.description%",
   "platforms": [
@@ -179,7 +179,7 @@
           },
           {
             "via": "sh",
-            "command": "sh -c 'for p in \"$HOME/.config/winc/plugins/fixn0ll.dlang-dcd/.winc-bin/winc-dlang-plugin\" \"$HOME/Library/Application Support/winc/plugins/fixn0ll.dlang-dcd/.winc-bin/winc-dlang-plugin\"; do if [ -x \"$p\" ]; then exec \"$p\" --install-dcd --force; fi; done; echo \"Plugin binary not found\" >&2; exit 1'"
+            "command": "sh -c 'for p in \"${XDG_CONFIG_HOME:-$HOME/.config}/winc/plugins/fixn0ll.dlang-dcd/.winc-bin/winc-dlang-plugin\" \"$HOME/Library/Application Support/winc/plugins/fixn0ll.dlang-dcd/.winc-bin/winc-dlang-plugin\"; do if [ -x \"$p\" ]; then exec \"$p\" --install-dcd --force; fi; done; echo \"Plugin binary not found\" >&2; exit 1'"
           }
         ]
       },
@@ -207,7 +207,7 @@
           },
           {
             "via": "sh",
-            "command": "sh -c 'for p in \"$HOME/.config/winc/plugins/fixn0ll.dlang-dcd/.winc-bin/winc-dlang-plugin\" \"$HOME/Library/Application Support/winc/plugins/fixn0ll.dlang-dcd/.winc-bin/winc-dlang-plugin\"; do if [ -x \"$p\" ]; then exec \"$p\" --install-serve-d --force; fi; done; echo \"Plugin binary not found\" >&2; exit 1'"
+            "command": "sh -c 'for p in \"${XDG_CONFIG_HOME:-$HOME/.config}/winc/plugins/fixn0ll.dlang-dcd/.winc-bin/winc-dlang-plugin\" \"$HOME/Library/Application Support/winc/plugins/fixn0ll.dlang-dcd/.winc-bin/winc-dlang-plugin\"; do if [ -x \"$p\" ]; then exec \"$p\" --install-serve-d --force; fi; done; echo \"Plugin binary not found\" >&2; exit 1'"
           }
         ]
       }
@@ -501,7 +501,9 @@
         },
         "args": [
           "--install-tools",
-          "--force"
+          "--force",
+          "--compiler",
+          "${setting:compiler}"
         ],
         "in": "terminal"
       },
