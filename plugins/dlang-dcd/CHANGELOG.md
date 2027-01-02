@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.4
+
+- Changed DUB cache pruning in `mergeWincProjectConfig` to remove only outdated versions of packages that were discovered again (supporting both modern `<pkg>/<ver>` and legacy `<pkg>-<ver>` cache layouts), preserving subpackage import paths discovered by `dub describe` (e.g. `vibe-d:http`) and packages not found by static search across automatic refreshes.
+
 ## 0.4.3
 
 - Blocked Windows UNC, network, and NT/device paths (`\\...`, `//...`, `\/`, `/\`, `\\?\UNC\...`, `\??\...`, `\\.\...`) in untrusted `dub.json`, `dub.selections.json`, `dub describe`, and `.git` `gitdir:` entries before any filesystem access unless strictly inside the project root or DUB cache.

@@ -252,7 +252,7 @@ jobs:
           import hashlib, json, os, pathlib
 
           repo = os.environ["REPO"]
-          tag = os.environ["REF_NAME"] if os.environ["IS_TAG"] == "true" else "v0.4.3"
+          tag = os.environ["REF_NAME"] if os.environ["IS_TAG"] == "true" else "v0.4.4"
           targets = [
               "macos-arm64",
               "macos-x64",

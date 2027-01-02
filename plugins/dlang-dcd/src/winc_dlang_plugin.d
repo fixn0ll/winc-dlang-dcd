@@ -57,7 +57,7 @@ else
 
 enum string DCD_RELEASES_API = "https://api.github.com/repos/dlang-community/DCD/releases/latest";
 enum string SERVED_RELEASES_API = "https://api.github.com/repos/Pure-D/serve-d/releases/latest";
-enum string USER_AGENT = "winc-dlang-dcd/0.4.3";
+enum string USER_AGENT = "winc-dlang-dcd/0.4.4";
 
 // ponytail: DCD v0.19.6 (and master) has four Windows LSP bugs:
 //   1. jsonrpc.d mixes fgetc() in _O_TEXT mode with stdin.rawRead() which flips
@@ -2793,6 +2793,81 @@ private JSONValue ensureObject(ref JSONValue parent, string key)
     return parent[key];
 }
 
+private bool looksLikeDubVersion(string s)
+{
+    if (!s.length)
+        return false;
+    return s[0] == '~' || (s[0] >= '0' && s[0] <= '9');
+}
+
+private bool looksLikeSemverOrBranch(string s)
+{
+    if (!s.length)
+        return false;
+    if (s[0] == '~')
+        return true;
+    size_t i = 0;
+    while (i < s.length && s[i] >= '0' && s[i] <= '9')
+        ++i;
+    return i > 0 && i + 1 < s.length && s[i] == '.' && s[i + 1] >= '0' && s[i + 1] <= '9';
+}
+
+private bool extractDubCachePkgVer(string candidate, string[] cacheRoots, out string pkg, out string ver)
+{
+    pkg = null;
+    ver = null;
+    auto c = canonicalComparePath(candidate);
+    if (!c.length)
+        return false;
+
+    foreach (root; cacheRoots)
+    {
+        if (!isPathWithinRoot(candidate, root))
+            continue;
+        auto r = canonicalComparePath(root);
+        if (c.length <= r.length)
+            continue;
+
+        auto tail = c[r.length .. $];
+        string[] segs;
+        size_t i = 0;
+        while (i < tail.length)
+        {
+            while (i < tail.length && isPathSlash(tail[i]))
+                ++i;
+            if (i >= tail.length)
+                break;
+            size_t start = i;
+            while (i < tail.length && !isPathSlash(tail[i]))
+                ++i;
+            segs ~= tail[start .. i];
+        }
+        if (!segs.length)
+            continue;
+
+        // Modern DUB cache layout: <cache>/<pkg>/<ver>/...
+        if (segs.length >= 2 && looksLikeDubVersion(segs[1]))
+        {
+            pkg = segs[0];
+            ver = segs[1];
+            return true;
+        }
+
+        // Legacy DUB cache layout: <cache>/<pkg>-<ver>/...
+        auto first = segs[0];
+        for (size_t k = 1; k + 1 < first.length; ++k)
+        {
+            if (first[k] == '-' && looksLikeSemverOrBranch(first[k + 1 .. $]))
+            {
+                pkg = first[0 .. k];
+                ver = first[k + 1 .. $];
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 private JSONValue mergeWincProjectConfig(
     JSONValue existing,
     string[] importPaths,
@@ -2807,11 +2882,16 @@ private JSONValue mergeWincProjectConfig(
     auto dcd = ensureObject(servers, "dcd-server");
     auto initOpts = ensureObject(dcd, "initializationOptions");
 
-    bool[string] newPathSet;
-    foreach (p; importPaths)
+    bool[string][string] activeVersionsByPkg;
+    if (managedCacheRoots.length)
     {
-        if (p.length)
-            newPathSet[normKey(p)] = true;
+        foreach (p; importPaths)
+        {
+            string pkg;
+            string ver;
+            if (extractDubCachePkgVer(p, managedCacheRoots, pkg, ver))
+                activeVersionsByPkg[pkg][ver] = true;
+        }
     }
 
     JSONValue[] pathVals;
@@ -2822,10 +2902,20 @@ private JSONValue mergeWincProjectConfig(
         {
             if (val.type != JSONType.string || !val.str.length)
                 continue;
+            // Prune only other versions of a package that was found again so subpackage
+            // paths discovered by `dub describe` (e.g. vibe-d:http) survive static refreshes.
+            if (managedCacheRoots.length)
+            {
+                string oldPkg;
+                string oldVer;
+                if (extractDubCachePkgVer(val.str, managedCacheRoots, oldPkg, oldVer))
+                {
+                    auto activeVers = oldPkg in activeVersionsByPkg;
+                    if (activeVers !is null && (oldVer !in *activeVers))
+                        continue;
+                }
+            }
             auto k = normKey(val.str);
-            // Prune stale DUB cache entries while preserving all user-configured paths outside cache roots.
-            if (managedCacheRoots.length && isPathWithinAnyRoot(val.str, managedCacheRoots) && (k !in newPathSet))
-                continue;
             if (k !in seenPaths)
             {
                 seenPaths[k] = true;
@@ -3774,17 +3864,59 @@ private int runSelfTest()
     badExe.targetName = `../evil`;
     assert(!ensureDebugRunJson(secProj, badExe));
 
-    // mergeWincProjectConfig prunes stale DUB cache dependency versions while keeping user paths.
+    // extractDubCachePkgVer covers modern and legacy DUB cache layouts.
     auto fakeCache = buildNormalizedPath(buildPath(tmp, "dub-cache"));
-    auto oldDep = buildNormalizedPath(buildPath(fakeCache, "foo", "1.0.0", "foo", "source"));
-    auto newDep = buildNormalizedPath(buildPath(fakeCache, "foo", "2.0.0", "foo", "source"));
-    auto cacheCfg = parseJSON(`{"lsp":{"servers":{"dcd-server":{"initializationOptions":{"importPaths":[`
-        ~ JSONValue(oldDep).toString() ~ `,"/user/custom"]}}}}}`);
-    auto pruned = mergeWincProjectConfig(cacheCfg, [newDep], null, null, null, [fakeCache]);
-    auto prunedPaths = pruned["lsp"]["servers"]["dcd-server"]["initializationOptions"]["importPaths"].array;
-    assert(prunedPaths.length == 2);
-    assert(prunedPaths[0].str == "/user/custom");
-    assert(prunedPaths[1].str == newDep);
+    string parsedPkg;
+    string parsedVer;
+    assert(extractDubCachePkgVer(buildPath(fakeCache, "vibe-d", "0.9.6", "vibe-d", "http", "source"), [fakeCache], parsedPkg, parsedVer));
+    assert(parsedPkg == "vibe-d" && parsedVer == "0.9.6");
+    assert(extractDubCachePkgVer(buildPath(fakeCache, "bindbc-allegro5", "2.0.0", "bindbc-allegro5", "source"), [fakeCache], parsedPkg, parsedVer));
+    assert(parsedPkg == "bindbc-allegro5" && parsedVer == "2.0.0");
+    assert(extractDubCachePkgVer(buildPath(fakeCache, "foo", "~master", "source"), [fakeCache], parsedPkg, parsedVer));
+    assert(parsedPkg == "foo" && parsedVer == "~master");
+    assert(extractDubCachePkgVer(buildPath(fakeCache, "vibe-d-0.9.6", "vibe-d", "http", "source"), [fakeCache], parsedPkg, parsedVer));
+    assert(parsedPkg == "vibe-d" && parsedVer == "0.9.6");
+    assert(extractDubCachePkgVer(buildPath(fakeCache, "sdl-2-1.0.0", "source"), [fakeCache], parsedPkg, parsedVer));
+    assert(parsedPkg == "sdl-2" && parsedVer == "1.0.0");
+    assert(extractDubCachePkgVer(buildPath(fakeCache, "foo-~master", "source"), [fakeCache], parsedPkg, parsedVer));
+    assert(parsedPkg == "foo" && parsedVer == "~master");
+    assert(!extractDubCachePkgVer("/user/custom", [fakeCache], parsedPkg, parsedVer));
+
+    // mergeWincProjectConfig keeps subpackage paths of the active version and unfound packages,
+    // while pruning outdated versions of packages that were discovered again.
+    auto vibeOldRoot = buildNormalizedPath(buildPath(fakeCache, "vibe-d", "0.9.6", "vibe-d", "source"));
+    auto vibeOldHttp = buildNormalizedPath(buildPath(fakeCache, "vibe-d", "0.9.6", "vibe-d", "http", "source"));
+    auto vibeNewRoot = buildNormalizedPath(buildPath(fakeCache, "vibe-d", "0.9.7", "vibe-d", "source"));
+    auto onlySubpkg = buildNormalizedPath(buildPath(fakeCache, "only-subpkg", "1.0.0", "only-subpkg", "sub", "source"));
+    auto legacyOld = buildNormalizedPath(buildPath(fakeCache, "foo-1.0.0", "foo", "source"));
+    auto modernNew = buildNormalizedPath(buildPath(fakeCache, "foo", "2.0.0", "foo", "source"));
+
+    // Same version refresh keeps vibe-d:http subpackage path and only-subpkg.
+    auto sameVerCfg = parseJSON(`{"lsp":{"servers":{"dcd-server":{"initializationOptions":{"importPaths":[`
+        ~ JSONValue(vibeOldRoot).toString() ~ `,`
+        ~ JSONValue(vibeOldHttp).toString() ~ `,`
+        ~ JSONValue(onlySubpkg).toString() ~ `,"/user/custom"]}}}}}`);
+    auto keptSubpkg = mergeWincProjectConfig(sameVerCfg, [vibeOldRoot], null, null, null, [fakeCache]);
+    auto keptSubpkgPaths = keptSubpkg["lsp"]["servers"]["dcd-server"]["initializationOptions"]["importPaths"].array;
+    assert(keptSubpkgPaths.length == 4);
+    assert(keptSubpkgPaths[0].str == vibeOldRoot);
+    assert(keptSubpkgPaths[1].str == vibeOldHttp);
+    assert(keptSubpkgPaths[2].str == onlySubpkg);
+    assert(keptSubpkgPaths[3].str == "/user/custom");
+
+    // Upgrading vibe-d drops both 0.9.6 root & subpackage paths; upgrading foo drops legacy foo-1.0.0.
+    auto upgradeCfg = parseJSON(`{"lsp":{"servers":{"dcd-server":{"initializationOptions":{"importPaths":[`
+        ~ JSONValue(vibeOldRoot).toString() ~ `,`
+        ~ JSONValue(vibeOldHttp).toString() ~ `,`
+        ~ JSONValue(legacyOld).toString() ~ `,`
+        ~ JSONValue(onlySubpkg).toString() ~ `,"/user/custom"]}}}}}`);
+    auto upgraded = mergeWincProjectConfig(upgradeCfg, [vibeNewRoot, modernNew], null, null, null, [fakeCache]);
+    auto upgradedPaths = upgraded["lsp"]["servers"]["dcd-server"]["initializationOptions"]["importPaths"].array;
+    assert(upgradedPaths.length == 4);
+    assert(upgradedPaths[0].str == onlySubpkg);
+    assert(upgradedPaths[1].str == "/user/custom");
+    assert(upgradedPaths[2].str == vibeNewRoot);
+    assert(upgradedPaths[3].str == modernNew);
 
     // setupProject must not write dcd-stdlib.txt into ~/.local/bin.
     auto origHome = environment.get("HOME", null);
