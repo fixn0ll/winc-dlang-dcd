@@ -14,12 +14,12 @@ Native **D2** code plugin (`fixn0ll.dlang-dcd`) for **Winc** (`>=0.4.0`) — **W
     4. Stdlib `-I` injection via `dcd-stdlib.txt` and suppression of the false-positive `DCD could not locate the D standard library` popup.
   - `--self-test` verifies that the embedded Windows proxy source compiles cleanly (`dmd -o-` / `ldc2 -o-`).
 - **Optional `serve-d` LSP** (`auto: false`) — switchable in **Settings → Language Servers** and installable via **D: Download / Update serve-d LSP**.
-- **Live project auto-configuration** — automatically discovers static fallback import paths (`dub.json` `importPaths`/`sourcePaths`, `dub.selections.json`, local DUB cache, and DMD/LDC stdlib from `sc.ini` / `dmd.conf`), `dscanner` (`dscanner.ini` or `.dscanner.ini`), and `dfmt` without running `dub` or touching the network, merges them into `.winc/config.json` while preserving user edits (`importPaths`, disabled/custom `dscanner` and `dfmt` entries), auto-generates a compiler-aware `.winc/run.json` `debug` entry for executable DUB projects (respecting `compiler`, `dubConfiguration`, and `skipRegistry`), watches DUB manifests and D-Scanner configs for changes, prompts to restart DCD LSP after updates, and adds `.winc/` to `.git/info/exclude` (never committed). Run **D: Configure Project for DCD** explicitly to invoke `dub describe` (honoring `skipRegistry`, with no silent network retry).
+- **Live project auto-configuration** — automatically discovers static fallback import paths (`dub.json` and `dub.sdl` `importPaths`/`sourcePaths`, `dub.selections.json`, local DUB cache, and DMD/LDC stdlib from `sc.ini` / `dmd.conf`), `dscanner` (`dscanner.ini` or `.dscanner.ini`), and `dfmt` without running `dub` or touching the network, merges them into `.winc/config.json` while preserving user edits (`importPaths`, disabled/custom `dscanner` and `dfmt` entries), auto-generates a compiler-aware `.winc/run.json` `debug` entry for executable DUB projects (respecting `compiler`, `dubConfiguration`, `dubBuildType`, and `skipRegistry`), watches DUB manifests and D-Scanner configs for changes, prompts to restart DCD LSP after updates, and adds `.winc/` to `.git/info/exclude` (never committed). Run **D: Configure Project for DCD** explicitly to invoke `dub describe` (honoring `skipRegistry`, with no silent network retry).
 - **Formatting (`dfmt`)**, **Linting (`dscanner`)**, **Debugging (`lldb-dap` / `lldb-vscode`)**, and **22 D2 snippets** (`snippets/d.json`).
 - **Build / Run / Clean / Init commands**:
-  - Smart Run (`Ctrl+Alt+N` / toolbar ▶ — runs `dub run` for executables, `dub test` for libraries, `rdmd` for standalone files)
+  - Smart Run (`Ctrl+Alt+N` / toolbar ▶ — runs `dub run` for executables, `dub test` for libraries, `rdmd` for standalone files including files opened without a folder)
   - Explicit `rdmd` single-file runner
-  - `dub build` / `dub test` / `dub run` / `dub clean` with configurable `compiler` (`dmd` / `ldc2`), `dubConfiguration` (`--config`), and `skipRegistry` (`--skip-registry=all`)
+  - `dub build` / `dub test` / `dub run` / `dub clean` with configurable `compiler` (`dmd` / `ldc2`), `dubConfiguration` (`--config`), `dubBuildType` (`--build`), and `skipRegistry` (`--skip-registry=all`)
   - `dub init` and Windows **D: Rebuild Windows DCD Proxy** (`--reinstall-proxy`)
 
 ## Requirements
@@ -58,9 +58,9 @@ Native **D2** code plugin (`fixn0ll.dlang-dcd`) for **Winc** (`>=0.4.0`) — **W
 - `winc-dlang-plugin --install-serve-d [--force]`
 - `winc-dlang-plugin --install-tools [--force]`
 - `winc-dlang-plugin --reinstall-proxy` *(Windows)*
-- `winc-dlang-plugin --dub <build|test|run|clean> <dir> [--compiler dmd|ldc2] [--config <name>] [--skip-registry=all]`
-- `winc-dlang-plugin --run <file> [--compiler dmd|ldc2] [--config <name>] [--skip-registry=all]`
-- `winc-dlang-plugin --setup <dir> [--force] [--no-git-exclude] [--compiler dmd|ldc2] [--config <name>] [--skip-registry=all]`
+- `winc-dlang-plugin --dub <build|test|run|clean> <dir> [--compiler dmd|ldc2] [--config <name>] [--build <type>] [--skip-registry=all]`
+- `winc-dlang-plugin --run <file> [--compiler dmd|ldc2] [--config <name>] [--build <type>] [--skip-registry=all]`
+- `winc-dlang-plugin --setup <dir> [--force] [--no-git-exclude] [--compiler dmd|ldc2] [--config <name>] [--build <type>] [--skip-registry=all]`
 - `winc-dlang-plugin --dub-init <dir>`
 - `winc-dlang-plugin --print-import-paths <dir>`
 - `winc-dlang-plugin --self-test`

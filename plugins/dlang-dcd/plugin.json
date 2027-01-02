@@ -5,7 +5,7 @@
   "license": "MIT",
   "id": "fixn0ll.dlang-dcd",
   "name": "%plugin.name%",
-  "version": "0.4.5",
+  "version": "0.5.0",
   "winc": ">=0.4.0",
   "description": "%plugin.description%",
   "platforms": [
@@ -144,6 +144,14 @@
         "default": ""
       },
       {
+        "key": "dubBuildType",
+        "title": "%setting.dubBuildType.title%",
+        "description": "%setting.dubBuildType.description%",
+        "placeholder": "%setting.dubBuildType.placeholder%",
+        "type": "string",
+        "default": ""
+      },
+      {
         "key": "skipRegistry",
         "title": "%setting.skipRegistry.title%",
         "description": "%setting.skipRegistry.description%",
@@ -273,7 +281,7 @@
         ],
         "env": {
           "DLANG_DUB_CONFIG": "${setting:dubConfiguration}",
-          "DLANG_PROJECT_ROOT": "${project:root}"
+          "DLANG_DUB_BUILD": "${setting:dubBuildType}"
         },
         "in": "terminal",
         "save": "all",
@@ -320,7 +328,8 @@
           "${setting:skipRegistry}"
         ],
         "env": {
-          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}"
+          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}",
+          "DLANG_DUB_BUILD": "${setting:dubBuildType}"
         },
         "cwd": "${project:root}",
         "in": "background",
@@ -351,7 +360,8 @@
           "${setting:skipRegistry}"
         ],
         "env": {
-          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}"
+          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}",
+          "DLANG_DUB_BUILD": "${setting:dubBuildType}"
         },
         "cwd": "${project:root}",
         "in": "terminal",
@@ -382,7 +392,8 @@
           "${setting:skipRegistry}"
         ],
         "env": {
-          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}"
+          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}",
+          "DLANG_DUB_BUILD": "${setting:dubBuildType}"
         },
         "cwd": "${project:root}",
         "in": "terminal",
@@ -435,7 +446,8 @@
           "${setting:skipRegistry}"
         ],
         "env": {
-          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}"
+          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}",
+          "DLANG_DUB_BUILD": "${setting:dubBuildType}"
         },
         "in": "terminal"
       },
@@ -457,7 +469,8 @@
           "${setting:skipRegistry}"
         ],
         "env": {
-          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}"
+          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}",
+          "DLANG_DUB_BUILD": "${setting:dubBuildType}"
         },
         "in": "terminal"
       },

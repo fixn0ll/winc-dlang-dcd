@@ -18,7 +18,7 @@ import std.algorithm : canFind, sort;
 import std.array : appender;
 import std.conv : to;
 import std.datetime.systime : SysTime;
-import std.file : SpanMode, dirEntries, exists, getAttributes, isDir, isFile, mkdirRecurse,
+import std.file : SpanMode, dirEntries, exists, getAttributes, getcwd, isDir, isFile, mkdirRecurse,
     read, readText, remove, rmdirRecurse, setAttributes, tempDir, thisExePath, timeLastModified, write;
 import std.json : JSONType, JSONValue, parseJSON;
 import std.path : absolutePath, baseName, buildNormalizedPath, buildPath, dirName, extension,
@@ -57,7 +57,7 @@ else
 
 enum string DCD_RELEASES_API = "https://api.github.com/repos/dlang-community/DCD/releases/latest";
 enum string SERVED_RELEASES_API = "https://api.github.com/repos/Pure-D/serve-d/releases/latest";
-enum string USER_AGENT = "winc-dlang-dcd/0.4.5";
+enum string USER_AGENT = "winc-dlang-dcd/0.5.0";
 
 // ponytail: DCD v0.19.6 (and master) has four Windows LSP bugs:
 //   1. jsonrpc.d mixes fgetc() in _O_TEXT mode with stdin.rawRead() which flips
@@ -2035,6 +2035,334 @@ private string[] extractImportPathsFromDubDescribe(JSONValue data, string[] allo
     return result;
 }
 
+private struct DubSdlMeta
+{
+    string packageName;
+    string targetType;
+    string targetPath;
+    string targetName;
+    string workingDirectory;
+    string[] importPaths;
+    string[] sourcePaths;
+}
+
+private string stripDubSdlComments(string input)
+{
+    auto text = stripBom(input);
+    auto outBuf = appender!string();
+    size_t i = 0;
+    bool inDouble = false;
+    bool inBacktick = false;
+    while (i < text.length)
+    {
+        char c = text[i];
+        if (inDouble)
+        {
+            outBuf.put(c);
+            if (c == '\\' && i + 1 < text.length)
+            {
+                outBuf.put(text[i + 1]);
+                i += 2;
+                continue;
+            }
+            if (c == '"')
+                inDouble = false;
+            ++i;
+            continue;
+        }
+        if (inBacktick)
+        {
+            outBuf.put(c);
+            if (c == '`')
+                inBacktick = false;
+            ++i;
+            continue;
+        }
+        if (c == '"')
+        {
+            inDouble = true;
+            outBuf.put(c);
+            ++i;
+            continue;
+        }
+        if (c == '`')
+        {
+            inBacktick = true;
+            outBuf.put(c);
+            ++i;
+            continue;
+        }
+        if (c == '/' && i + 1 < text.length && text[i + 1] == '*')
+        {
+            i += 2;
+            while (i + 1 < text.length && !(text[i] == '*' && text[i + 1] == '/'))
+                ++i;
+            i = (i + 1 < text.length) ? i + 2 : text.length;
+            outBuf.put(' ');
+            continue;
+        }
+        if (c == '#'
+            || (c == '/' && i + 1 < text.length && text[i + 1] == '/')
+            || (c == '-' && i + 1 < text.length && text[i + 1] == '-'))
+        {
+            while (i < text.length && text[i] != '\n')
+                ++i;
+            continue;
+        }
+        outBuf.put(c);
+        ++i;
+    }
+    return outBuf.data;
+}
+
+private void tokenizeDubSdlStatement(string stmt, out string directive, out string[] values)
+{
+    directive = null;
+    values = null;
+    size_t i = 0;
+    while (i < stmt.length)
+    {
+        while (i < stmt.length && (stmt[i] == ' ' || stmt[i] == '\t' || stmt[i] == '\r'))
+            ++i;
+        if (i >= stmt.length)
+            break;
+
+        if (!directive.length)
+        {
+            size_t start = i;
+            while (i < stmt.length && stmt[i] != ' ' && stmt[i] != '\t' && stmt[i] != '\r'
+                && stmt[i] != '"' && stmt[i] != '`' && stmt[i] != '{' && stmt[i] != '}')
+                ++i;
+            if (i > start)
+            {
+                directive = stmt[start .. i];
+                continue;
+            }
+            break;
+        }
+
+        char c = stmt[i];
+        if (c == '"' || c == '`')
+        {
+            char q = c;
+            ++i;
+            auto val = appender!string();
+            while (i < stmt.length && stmt[i] != q)
+            {
+                if (q == '"' && stmt[i] == '\\' && i + 1 < stmt.length)
+                {
+                    ++i;
+                    char esc = stmt[i++];
+                    if (esc == 'n')
+                        val.put('\n');
+                    else if (esc == 't')
+                        val.put('\t');
+                    else if (esc == 'r')
+                        val.put('\r');
+                    else
+                        val.put(esc);
+                }
+                else
+                {
+                    val.put(stmt[i++]);
+                }
+            }
+            if (i < stmt.length && stmt[i] == q)
+                ++i;
+            values ~= val.data;
+            continue;
+        }
+
+        // Skip attribute tokens like platform="windows" or unquoted words.
+        bool isAttr = false;
+        while (i < stmt.length && stmt[i] != ' ' && stmt[i] != '\t' && stmt[i] != '\r')
+        {
+            if (stmt[i] == '=')
+            {
+                isAttr = true;
+                ++i;
+                if (i < stmt.length && (stmt[i] == '"' || stmt[i] == '`'))
+                {
+                    char q = stmt[i++];
+                    while (i < stmt.length && stmt[i] != q)
+                    {
+                        if (q == '"' && stmt[i] == '\\' && i + 1 < stmt.length)
+                            i += 2;
+                        else
+                            ++i;
+                    }
+                    if (i < stmt.length && stmt[i] == q)
+                        ++i;
+                }
+                continue;
+            }
+            if (stmt[i] == '{' || stmt[i] == '}')
+                break;
+            ++i;
+        }
+        if (isAttr)
+            continue;
+        if (i < stmt.length && (stmt[i] == '{' || stmt[i] == '}'))
+            ++i;
+    }
+}
+
+private DubSdlMeta parseDubSdl(string text)
+{
+    DubSdlMeta meta;
+    auto clean = stripDubSdlComments(text);
+    int braceDepth = 0;
+    int configCount = 0;
+    bool inFirstConfig = false;
+
+    void applyStatement(string rawStmt)
+    {
+        auto stmt = rawStmt.strip();
+        if (!stmt.length)
+            return;
+        string directive;
+        string[] vals;
+        tokenizeDubSdlStatement(stmt, directive, vals);
+        if (!directive.length || !vals.length)
+            return;
+
+        if (braceDepth == 0)
+        {
+            switch (directive)
+            {
+            case "name":
+                if (!meta.packageName.length)
+                    meta.packageName = vals[0];
+                break;
+            case "targetType":
+                if (!meta.targetType.length)
+                    meta.targetType = vals[0];
+                break;
+            case "targetName":
+                if (!meta.targetName.length)
+                    meta.targetName = vals[0];
+                break;
+            case "targetPath":
+                if (!meta.targetPath.length)
+                    meta.targetPath = vals[0];
+                break;
+            case "workingDirectory":
+                if (!meta.workingDirectory.length)
+                    meta.workingDirectory = vals[0];
+                break;
+            case "importPaths":
+                meta.importPaths ~= vals;
+                break;
+            case "sourcePaths":
+                meta.sourcePaths ~= vals;
+                break;
+            default:
+                break;
+            }
+        }
+        else if (inFirstConfig && braceDepth == 1)
+        {
+            switch (directive)
+            {
+            case "targetType":
+                if (!meta.targetType.length)
+                    meta.targetType = vals[0];
+                break;
+            case "targetName":
+                if (!meta.targetName.length)
+                    meta.targetName = vals[0];
+                break;
+            case "targetPath":
+                if (!meta.targetPath.length)
+                    meta.targetPath = vals[0];
+                break;
+            case "workingDirectory":
+                if (!meta.workingDirectory.length)
+                    meta.workingDirectory = vals[0];
+                break;
+            default:
+                break;
+            }
+        }
+    }
+
+    auto stmtBuf = appender!string();
+    bool inDouble = false;
+    bool inBacktick = false;
+    for (size_t i = 0; i < clean.length; ++i)
+    {
+        char c = clean[i];
+        if (inDouble)
+        {
+            stmtBuf.put(c);
+            if (c == '\\' && i + 1 < clean.length)
+            {
+                stmtBuf.put(clean[++i]);
+                continue;
+            }
+            if (c == '"')
+                inDouble = false;
+            continue;
+        }
+        if (inBacktick)
+        {
+            stmtBuf.put(c);
+            if (c == '`')
+                inBacktick = false;
+            continue;
+        }
+        if (c == '"')
+        {
+            inDouble = true;
+            stmtBuf.put(c);
+            continue;
+        }
+        if (c == '`')
+        {
+            inBacktick = true;
+            stmtBuf.put(c);
+            continue;
+        }
+        if (c == '\n' || c == ';')
+        {
+            applyStatement(stmtBuf.data);
+            stmtBuf = appender!string();
+            continue;
+        }
+        if (c == '{')
+        {
+            auto header = stmtBuf.data.strip();
+            stmtBuf = appender!string();
+            if (braceDepth == 0)
+            {
+                string directive;
+                string[] vals;
+                tokenizeDubSdlStatement(header, directive, vals);
+                if (directive == "configuration")
+                {
+                    ++configCount;
+                    inFirstConfig = (configCount == 1);
+                }
+            }
+            ++braceDepth;
+            continue;
+        }
+        if (c == '}')
+        {
+            applyStatement(stmtBuf.data);
+            stmtBuf = appender!string();
+            if (braceDepth > 0)
+                --braceDepth;
+            if (braceDepth == 0)
+                inFirstConfig = false;
+            continue;
+        }
+        stmtBuf.put(c);
+    }
+    applyStatement(stmtBuf.data);
+    return meta;
+}
+
 private string[] packageImportDirs(string pkgDir, string[] allowedRoots)
 {
     string[] outDirs;
@@ -2054,6 +2382,7 @@ private string[] packageImportDirs(string pkgDir, string[] allowedRoots)
     }
 
     auto dubJson = buildPath(pkgDir, "dub.json");
+    auto dubSdl = buildPath(pkgDir, "dub.sdl");
     if (exists(dubJson) && isFile(dubJson))
     {
         try
@@ -2074,6 +2403,19 @@ private string[] packageImportDirs(string pkgDir, string[] allowedRoots)
                     }
                 }
             }
+        }
+        catch (Exception)
+        {}
+    }
+    else if (exists(dubSdl) && isFile(dubSdl))
+    {
+        try
+        {
+            auto meta = parseDubSdl(readText(dubSdl));
+            foreach (rel; meta.importPaths)
+                addDir(rel);
+            foreach (rel; meta.sourcePaths)
+                addDir(rel);
         }
         catch (Exception)
         {}
@@ -2470,41 +2812,64 @@ private DubProjectInfo extractDubProjectInfo(JSONValue data, string projectRoot,
 private void fillDubInfoFallback(string projectRoot, ref DubProjectInfo info)
 {
     auto dubJson = buildPath(projectRoot, "dub.json");
-    if (!exists(dubJson) || !isFile(dubJson))
-        return;
-    try
+    auto dubSdl = buildPath(projectRoot, "dub.sdl");
+    if (exists(dubJson) && isFile(dubJson))
     {
-        auto meta = parseJSON(stripBom(readText(dubJson)));
-        if (meta.type != JSONType.object)
-            return;
-        if (!info.packageName.length && "name" in meta && meta["name"].type == JSONType.string)
-            info.packageName = meta["name"].str;
-        if (!info.targetType.length && "targetType" in meta && meta["targetType"].type == JSONType.string)
-            info.targetType = meta["targetType"].str;
-        if (!info.targetPath.length && "targetPath" in meta && meta["targetPath"].type == JSONType.string)
-            info.targetPath = meta["targetPath"].str;
-        if (!info.targetName.length && "targetName" in meta && meta["targetName"].type == JSONType.string)
-            info.targetName = meta["targetName"].str;
-        if (!info.workingDirectory.length && "workingDirectory" in meta && meta["workingDirectory"].type == JSONType.string)
-            info.workingDirectory = meta["workingDirectory"].str;
-        if ("configurations" in meta && meta["configurations"].type == JSONType.array && meta["configurations"].array.length > 0)
+        try
         {
-            auto cfg0 = meta["configurations"].array[0];
-            if (cfg0.type == JSONType.object)
+            auto meta = parseJSON(stripBom(readText(dubJson)));
+            if (meta.type != JSONType.object)
+                return;
+            if (!info.packageName.length && "name" in meta && meta["name"].type == JSONType.string)
+                info.packageName = meta["name"].str;
+            if (!info.targetType.length && "targetType" in meta && meta["targetType"].type == JSONType.string)
+                info.targetType = meta["targetType"].str;
+            if (!info.targetPath.length && "targetPath" in meta && meta["targetPath"].type == JSONType.string)
+                info.targetPath = meta["targetPath"].str;
+            if (!info.targetName.length && "targetName" in meta && meta["targetName"].type == JSONType.string)
+                info.targetName = meta["targetName"].str;
+            if (!info.workingDirectory.length && "workingDirectory" in meta && meta["workingDirectory"].type == JSONType.string)
+                info.workingDirectory = meta["workingDirectory"].str;
+            if ("configurations" in meta && meta["configurations"].type == JSONType.array && meta["configurations"].array.length > 0)
             {
-                if (!info.targetType.length && "targetType" in cfg0 && cfg0["targetType"].type == JSONType.string)
-                    info.targetType = cfg0["targetType"].str;
-                if (!info.targetPath.length && "targetPath" in cfg0 && cfg0["targetPath"].type == JSONType.string)
-                    info.targetPath = cfg0["targetPath"].str;
-                if (!info.targetName.length && "targetName" in cfg0 && cfg0["targetName"].type == JSONType.string)
-                    info.targetName = cfg0["targetName"].str;
+                auto cfg0 = meta["configurations"].array[0];
+                if (cfg0.type == JSONType.object)
+                {
+                    if (!info.targetType.length && "targetType" in cfg0 && cfg0["targetType"].type == JSONType.string)
+                        info.targetType = cfg0["targetType"].str;
+                    if (!info.targetPath.length && "targetPath" in cfg0 && cfg0["targetPath"].type == JSONType.string)
+                        info.targetPath = cfg0["targetPath"].str;
+                    if (!info.targetName.length && "targetName" in cfg0 && cfg0["targetName"].type == JSONType.string)
+                        info.targetName = cfg0["targetName"].str;
+                }
             }
+            if (!info.targetName.length)
+                info.targetName = info.packageName;
         }
-        if (!info.targetName.length)
-            info.targetName = info.packageName;
+        catch (Exception)
+        {}
     }
-    catch (Exception)
-    {}
+    else if (exists(dubSdl) && isFile(dubSdl))
+    {
+        try
+        {
+            auto meta = parseDubSdl(readText(dubSdl));
+            if (!info.packageName.length)
+                info.packageName = meta.packageName;
+            if (!info.targetType.length)
+                info.targetType = meta.targetType;
+            if (!info.targetPath.length)
+                info.targetPath = meta.targetPath;
+            if (!info.targetName.length)
+                info.targetName = meta.targetName;
+            if (!info.workingDirectory.length)
+                info.workingDirectory = meta.workingDirectory;
+            if (!info.targetName.length)
+                info.targetName = info.packageName;
+        }
+        catch (Exception)
+        {}
+    }
 }
 
 private DubProjectInfo collectProjectInfo(string projectRoot, bool allowDubDescribe = false, bool skipRegistry = true)
@@ -2562,7 +2927,7 @@ private string[] collectImportPaths(string projectRoot, bool allowDubDescribe = 
     return collectProjectInfo(projectRoot, allowDubDescribe, skipRegistry).importPaths;
 }
 
-private string buildDubCommandLine(string subcmd, string compiler, string dubConfig, bool skipRegistry)
+private string buildDubCommandLine(string subcmd, string compiler, string dubConfig, bool skipRegistry, string dubBuildType = null)
 {
     auto comp = compiler.strip().length ? compiler.strip() : "dmd";
     auto line = "dub " ~ subcmd ~ " --compiler=" ~ comp;
@@ -2574,6 +2939,14 @@ private string buildDubCommandLine(string subcmd, string compiler, string dubCon
         else
             line ~= " --config=" ~ cfg;
     }
+    auto bt = dubBuildType.strip();
+    if (bt.length)
+    {
+        if (bt.canFind(' ') || bt.canFind('\t'))
+            line ~= ` --build="` ~ bt ~ `"`;
+        else
+            line ~= " --build=" ~ bt;
+    }
     if (skipRegistry)
         line ~= " --skip-registry=all";
     return line;
@@ -2584,7 +2957,8 @@ private bool ensureDebugRunJson(
     DubProjectInfo info,
     string compiler = "dmd",
     string dubConfig = null,
-    bool skipRegistry = true)
+    bool skipRegistry = true,
+    string dubBuildType = null)
 {
     auto tType = info.targetType.toLower();
     if (tType != "executable" && !(tType == "autodetect" && info.targetName.length))
@@ -2626,7 +3000,7 @@ private bool ensureDebugRunJson(
     entry["name"] = JSONValue("Debug " ~ (info.packageName.length ? info.packageName : info.targetName));
     entry["type"] = JSONValue("lldb");
     entry["request"] = JSONValue("launch");
-    entry["build"] = JSONValue(buildDubCommandLine("build", compiler, dubConfig, skipRegistry));
+    entry["build"] = JSONValue(buildDubCommandLine("build", compiler, dubConfig, skipRegistry, dubBuildType));
     entry["program"] = JSONValue(relProgram);
     entry["cwd"] = JSONValue(relCwd);
 
@@ -2635,7 +3009,7 @@ private bool ensureDebugRunJson(
     return true;
 }
 
-private int runDubCmd(string subcmd, string targetDir, string compiler, string dubConfig, bool skipRegistry)
+private int runDubCmd(string subcmd, string targetDir, string compiler, string dubConfig, bool skipRegistry, string dubBuildType = null)
 {
     auto projectRoot = findDubProjectRoot(targetDir);
     auto dubExe = whichExe("dub");
@@ -2652,6 +3026,9 @@ private int runDubCmd(string subcmd, string targetDir, string compiler, string d
         auto cfg = dubConfig.strip();
         if (cfg.length)
             cmd ~= "--config=" ~ cfg;
+        auto bt = dubBuildType.strip();
+        if (bt.length)
+            cmd ~= "--build=" ~ bt;
         if (skipRegistry)
             cmd ~= "--skip-registry=all";
     }
@@ -2713,7 +3090,7 @@ private string resolveSmartRunProjectRoot(string filePath, string workspaceRoot,
     return null;
 }
 
-private int runSmart(string filePath, string compiler, string dubConfig, bool skipRegistry, string workspaceRoot = null)
+private int runSmart(string filePath, string compiler, string dubConfig, bool skipRegistry, string workspaceRoot = null, string dubBuildType = null)
 {
     import std.stdio : writeln;
     auto absFile = filePath.absolutePath().buildNormalizedPath();
@@ -2743,6 +3120,9 @@ private int runSmart(string filePath, string compiler, string dubConfig, bool sk
         auto cfg = dubConfig.strip();
         if (cfg.length)
             cmd ~= "--config=" ~ cfg;
+        auto bt = dubBuildType.strip();
+        if (bt.length)
+            cmd ~= "--build=" ~ bt;
         if (skipRegistry)
             cmd ~= "--skip-registry=all";
         return wait(spawnProcess(cmd, stdin, stdout, stderr, null, Config.none, projectRoot));
@@ -3120,7 +3500,8 @@ private bool setupProject(
     string compiler = "dmd",
     string dubConfig = null,
     bool skipRegistry = true,
-    bool allowDubDescribe = false)
+    bool allowDubDescribe = false,
+    string dubBuildType = null)
 {
     auto projectRoot = findDubProjectRoot(targetDir);
     bool hasDub = exists(buildPath(projectRoot, "dub.json")) || exists(buildPath(projectRoot, "dub.sdl"));
@@ -3164,7 +3545,7 @@ private bool setupProject(
 
     auto info = collectProjectInfo(projectRoot, allowDubDescribe, skipRegistry);
     auto importPaths = info.importPaths;
-    bool debugAdded = ensureDebugRunJson(projectRoot, info, compiler, dubConfig, skipRegistry);
+    bool debugAdded = ensureDebugRunJson(projectRoot, info, compiler, dubConfig, skipRegistry, dubBuildType);
     if (!importPaths.length && !hasDub)
     {
         summary = "No import paths discovered.";
@@ -3210,7 +3591,7 @@ private bool setupProject(
     return true;
 }
 
-private void dubInitProject(string targetDir, bool gitExclude, void function(string) log, string compiler = "dmd", string dubConfig = null, bool skipRegistry = true)
+private void dubInitProject(string targetDir, bool gitExclude, void function(string) log, string compiler = "dmd", string dubConfig = null, bool skipRegistry = true, string dubBuildType = null)
 {
     auto dir = targetDir.absolutePath().buildNormalizedPath();
     if (!exists(dir))
@@ -3231,7 +3612,7 @@ private void dubInitProject(string targetDir, bool gitExclude, void function(str
             throw new Exception("dub init failed: " ~ res.output.strip());
     }
     string summary;
-    cast(void) setupProject(dir, true, gitExclude, log, summary, compiler, dubConfig, skipRegistry, true);
+    cast(void) setupProject(dir, true, gitExclude, log, summary, compiler, dubConfig, skipRegistry, true, dubBuildType);
     log(summary);
 }
 
@@ -3247,6 +3628,7 @@ private __gshared bool g_autoGitExcludeWinc = true;
 private __gshared string g_compiler = "dmd";
 private __gshared bool g_skipRegistry = true;
 private __gshared string g_dubConfig = "";
+private __gshared string g_dubBuildType = "";
 private __gshared bool g_installChecked = false;
 private __gshared SysTime[string] g_watchedRoots;
 private __gshared string[string] g_watchedRootPaths;
@@ -3427,6 +3809,8 @@ private void updateSettings(JSONValue settings)
             g_skipRegistry = settings["skipRegistry"].boolean;
         if ("dubConfiguration" in settings && settings["dubConfiguration"].type == JSONType.string)
             g_dubConfig = settings["dubConfiguration"].str.strip();
+        if ("dubBuildType" in settings && settings["dubBuildType"].type == JSONType.string)
+            g_dubBuildType = settings["dubBuildType"].str.strip();
     }
 }
 
@@ -3449,6 +3833,7 @@ private void runBootstrap(string target, bool triggerInstall)
     bool doGitExclude = false;
     string compiler;
     string dubConfig;
+    string dubBuildType;
     bool skipRegistry = true;
     string root;
     bool skipExternal = false;
@@ -3469,6 +3854,7 @@ private void runBootstrap(string target, bool triggerInstall)
         doGitExclude = g_autoGitExcludeWinc;
         compiler = g_compiler;
         dubConfig = g_dubConfig;
+        dubBuildType = g_dubBuildType;
         skipRegistry = g_skipRegistry;
         if (target.length && g_autoConfigureProject && !skipExternal)
         {
@@ -3505,7 +3891,7 @@ private void runBootstrap(string target, bool triggerInstall)
         try
         {
             string summary;
-            if (setupProject(root, false, doGitExclude, (string) {}, summary, compiler, dubConfig, skipRegistry, false))
+            if (setupProject(root, false, doGitExclude, (string) {}, summary, compiler, dubConfig, skipRegistry, false, dubBuildType))
                 notify(summary);
         }
         catch (Exception e)
@@ -3536,6 +3922,7 @@ private void manifestWatcherLoop()
         bool doGitExclude = false;
         string compiler;
         string dubConfig;
+        string dubBuildType;
         bool skipRegistry = true;
         synchronized (g_stateMutex)
         {
@@ -3544,6 +3931,7 @@ private void manifestWatcherLoop()
             doGitExclude = g_autoGitExcludeWinc;
             compiler = g_compiler;
             dubConfig = g_dubConfig;
+            dubBuildType = g_dubBuildType;
             skipRegistry = g_skipRegistry;
             foreach (k, ref lastStamp; g_watchedRoots)
             {
@@ -3562,7 +3950,7 @@ private void manifestWatcherLoop()
             try
             {
                 string summary;
-                if (setupProject(root, true, doGitExclude, (string) {}, summary, compiler, dubConfig, skipRegistry, false))
+                if (setupProject(root, true, doGitExclude, (string) {}, summary, compiler, dubConfig, skipRegistry, false, dubBuildType))
                     notify(summary);
             }
             catch (Exception e)
@@ -4035,6 +4423,72 @@ private int runSelfTest()
     assert(resolveSmartRunProjectRoot(druntimeFile, "", [fakeDruntime]) is null);
     assert(resolveSmartRunProjectRoot(standaloneFile, "", [fakeDruntime]) is null);
 
+    // dub.sdl static parser handles comments, backticks, attributes, configurations, and subPackages.
+    auto sdlMeta = parseDubSdl(`
+        // Line comment
+        # Hash comment
+        -- Lua/SQL style comment
+        /* Multi-line
+           comment */
+        name "my_sdl_app"; importPaths "custom_imp" ` ~ "`extra_imp`" ~ ` platform="windows"
+        sourcePaths "src"
+        importPaths "\\\\127.0.0.1\\bad" "\??\UNC\127.0.0.1\bad"
+        configuration "app" {
+            targetType "executable"
+            targetPath "bin"
+            targetName "my_sdl_bin"
+            workingDirectory "bin"
+        }
+        configuration "other" {
+            targetType "library"
+            targetName "wrong_bin"
+        }
+        subPackage {
+            name "inner"
+            targetType "library"
+            importPaths "sub_imp"
+        }
+    `);
+    assert(sdlMeta.packageName == "my_sdl_app", sdlMeta.packageName);
+    assert(sdlMeta.targetType == "executable", sdlMeta.targetType);
+    assert(sdlMeta.targetPath == "bin", sdlMeta.targetPath);
+    assert(sdlMeta.targetName == "my_sdl_bin", sdlMeta.targetName);
+    assert(sdlMeta.workingDirectory == "bin", sdlMeta.workingDirectory);
+    assert(sdlMeta.importPaths.canFind("custom_imp"));
+    assert(sdlMeta.importPaths.canFind("extra_imp"));
+    assert(!sdlMeta.importPaths.canFind("windows"));
+    assert(!sdlMeta.importPaths.canFind("sub_imp"));
+    assert(sdlMeta.sourcePaths == ["src"]);
+
+    // End-to-end dub.sdl project info, network path rejection, and .winc/run.json generation.
+    auto sdlProj = buildPath(tmp, "sdl-proj");
+    auto sdlImp = buildPath(sdlProj, "custom_imp");
+    auto sdlSrc = buildPath(sdlProj, "src");
+    mkdirRecurse(sdlImp);
+    mkdirRecurse(sdlSrc);
+    write(buildPath(sdlProj, "dub.sdl"), `
+        name "sdl_demo"
+        importPaths "custom_imp" "\\\\127.0.0.1\\bad" "\??\UNC\127.0.0.1\bad"
+        sourcePaths "src"
+        configuration "default" {
+            targetType "executable"
+            targetPath "out"
+            targetName "sdl_demo_bin"
+        }
+    `);
+    auto sdlInfo = collectProjectInfo(sdlProj, false, true);
+    assert(sdlInfo.packageName == "sdl_demo");
+    assert(sdlInfo.targetType == "executable");
+    assert(sdlInfo.targetPath == "out");
+    assert(sdlInfo.targetName == "sdl_demo_bin");
+    assert(sdlInfo.importPaths.canFind(buildNormalizedPath(sdlImp)));
+    assert(sdlInfo.importPaths.canFind(buildNormalizedPath(sdlSrc)));
+    assert(ensureDebugRunJson(sdlProj, sdlInfo, "ldc2", "default", true, "release"));
+    auto sdlRun = parseJSON(readText(buildPath(sdlProj, ".winc", "run.json")));
+    assert(sdlRun["debug"].array[0]["program"].str == "out/sdl_demo_bin" ~ EXE_SUFFIX);
+    assert(sdlRun["debug"].array[0]["build"].str == "dub build --compiler=ldc2 --config=default --build=release --skip-registry=all");
+    assert(buildDubCommandLine("build", "dmd", "", true, "my build") == `dub build --compiler=dmd --build="my build" --skip-registry=all`);
+
     // Verify embedded Windows LSP proxy source compiles cleanly.
     verifyWindowsProxyCompiles();
 
@@ -4071,6 +4525,7 @@ int main(string[] args)
     bool skipRegistry = false;
     string compiler = "dmd";
     string dubConfig = environment.get("DLANG_DUB_CONFIG", "").strip();
+    string dubBuildType = environment.get("DLANG_DUB_BUILD", "").strip();
     string dubSubcmd = "";
     string mode;
     string target;
@@ -4092,6 +4547,10 @@ int main(string[] args)
             dubConfig = args[++i];
         else if (a.startsWith("--config="))
             dubConfig = a["--config=".length .. $].strip();
+        else if (a == "--build" && i + 1 < args.length && !args[i + 1].startsWith("--"))
+            dubBuildType = args[++i];
+        else if (a.startsWith("--build="))
+            dubBuildType = a["--build=".length .. $].strip();
         else if (a == "--self-test")
             mode = "self-test";
         else if (a == "--install-dcd" || a == "--install")
@@ -4149,11 +4608,21 @@ int main(string[] args)
         case "self-test":
             return runSelfTest();
         case "run":
-            return runSmart(target, compiler, dubConfig, skipRegistry, environment.get("DLANG_PROJECT_ROOT", ""));
+            {
+                auto wsRoot = environment.get("DLANG_PROJECT_ROOT", "").strip();
+                if (!wsRoot.length)
+                {
+                    try
+                        wsRoot = getcwd();
+                    catch (Exception)
+                        wsRoot = "";
+                }
+                return runSmart(target, compiler, dubConfig, skipRegistry, wsRoot, dubBuildType);
+            }
         case "dub":
             if (dubSubcmd != "build" && dubSubcmd != "test" && dubSubcmd != "run" && dubSubcmd != "clean")
                 throw new Exception("Unsupported --dub subcommand: " ~ dubSubcmd);
-            return runDubCmd(dubSubcmd, target, compiler, dubConfig, skipRegistry);
+            return runDubCmd(dubSubcmd, target, compiler, dubConfig, skipRegistry, dubBuildType);
         case "install-dcd":
             {
                 string serverPath;
@@ -4193,12 +4662,12 @@ int main(string[] args)
         case "setup":
             {
                 string summary;
-                if (!setupProject(target, force, gitExclude, log, summary, compiler, dubConfig, skipRegistry, true))
+                if (!setupProject(target, force, gitExclude, log, summary, compiler, dubConfig, skipRegistry, true, dubBuildType))
                     writeln(summary);
                 return 0;
             }
         case "dub-init":
-            dubInitProject(target, gitExclude, log, compiler, dubConfig, skipRegistry);
+            dubInitProject(target, gitExclude, log, compiler, dubConfig, skipRegistry, dubBuildType);
             return 0;
         case "print-import-paths":
             {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Added static `dub.sdl` manifest parsing (`name`, `targetType`, `targetName`, `targetPath`, `workingDirectory`, `importPaths`, `sourcePaths`, and first `configuration` block fallback while ignoring `subPackage` blocks and attributes) with full UNC/NT/network path-safety validation so `dub.sdl` projects get auto-configured import paths and `.winc/run.json` debug configs out of the box.
+- Added the `dubBuildType` (`--build`) setting passed via `DLANG_DUB_BUILD` (and `--build` / `--build=` CLI flags) across `dub build`, `dub test`, `dub run`, `dub init`, **D: Run (Smart)**, **D: Configure Project for DCD**, and generated `.winc/run.json` debug launch entries.
+- Fixed **D: Run (Smart)** for standalone `.d` files without an open folder (follow-up note on #292): removed `DLANG_PROJECT_ROOT: "${project:root}"` from `plugin.json` (which caused Winc to disable the command, toolbar button, and shortcut when no folder was open) and fall back to `getcwd()` instead (which Winc sets to the open workspace root or the file's directory).
+
 ## 0.4.5
 
 - Fixed **D: Run (Smart)** trying to run `dub test` on compiler `druntime` (or an external dependency) when a Go-to-Definition tab outside the workspace was active: `run` now passes `DLANG_PROJECT_ROOT` (`${project:root}`) and prefers the open workspace DUB project when the active file is outside it, while skipping compiler stdlib and DUB cache roots in `runBootstrap`.
