@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.5
+
+- Fixed **D: Run (Smart)** trying to run `dub test` on compiler `druntime` (or an external dependency) when a Go-to-Definition tab outside the workspace was active: `run` now passes `DLANG_PROJECT_ROOT` (`${project:root}`) and prefers the open workspace DUB project when the active file is outside it, while skipping compiler stdlib and DUB cache roots in `runBootstrap`.
+
 ## 0.4.4
 
 - Changed DUB cache pruning in `mergeWincProjectConfig` to remove only outdated versions of packages that were discovered again (supporting both modern `<pkg>/<ver>` and legacy `<pkg>-<ver>` cache layouts), preserving subpackage import paths discovered by `dub describe` (e.g. `vibe-d:http`) and packages not found by static search across automatic refreshes.

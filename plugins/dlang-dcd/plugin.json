@@ -5,7 +5,7 @@
   "license": "MIT",
   "id": "fixn0ll.dlang-dcd",
   "name": "%plugin.name%",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "winc": ">=0.4.0",
   "description": "%plugin.description%",
   "platforms": [
@@ -272,7 +272,8 @@
           "${setting:skipRegistry}"
         ],
         "env": {
-          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}"
+          "DLANG_DUB_CONFIG": "${setting:dubConfiguration}",
+          "DLANG_PROJECT_ROOT": "${project:root}"
         },
         "in": "terminal",
         "save": "all",

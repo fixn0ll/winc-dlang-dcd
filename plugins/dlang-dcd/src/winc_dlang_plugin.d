@@ -57,7 +57,7 @@ else
 
 enum string DCD_RELEASES_API = "https://api.github.com/repos/dlang-community/DCD/releases/latest";
 enum string SERVED_RELEASES_API = "https://api.github.com/repos/Pure-D/serve-d/releases/latest";
-enum string USER_AGENT = "winc-dlang-dcd/0.4.4";
+enum string USER_AGENT = "winc-dlang-dcd/0.4.5";
 
 // ponytail: DCD v0.19.6 (and master) has four Windows LSP bugs:
 //   1. jsonrpc.d mixes fgetc() in _O_TEXT mode with stdin.rawRead() which flips
@@ -2658,14 +2658,68 @@ private int runDubCmd(string subcmd, string targetDir, string compiler, string d
     return wait(spawnProcess(cmd, stdin, stdout, stderr, null, Config.none, projectRoot));
 }
 
-private int runSmart(string filePath, string compiler, string dubConfig, bool skipRegistry)
+private bool hasDubManifest(string dir)
+{
+    return exists(buildPath(dir, "dub.json")) || exists(buildPath(dir, "dub.sdl"));
+}
+
+private string[] compilerStdlibRoots()
+{
+    string[] roots;
+    bool[string] seen;
+    void addRoot(string p)
+    {
+        if (!p.length)
+            return;
+        auto norm = buildNormalizedPath(p);
+        auto k = normKey(norm);
+        if (k !in seen)
+        {
+            seen[k] = true;
+            roots ~= norm;
+        }
+    }
+    foreach (p; detectStdlibImportPaths())
+    {
+        addRoot(p);
+        if (baseName(p).toLower() == "import")
+            addRoot(p.dirName);
+    }
+    return roots;
+}
+
+private string[] externalReadOnlyRoots()
+{
+    return dubCacheRootCandidates() ~ compilerStdlibRoots();
+}
+
+private string resolveSmartRunProjectRoot(string filePath, string workspaceRoot, string[] externalRoots)
+{
+    auto absFile = filePath.absolutePath().buildNormalizedPath();
+    auto wsTrim = workspaceRoot.strip();
+    if (wsTrim.length)
+    {
+        auto wsRoot = wsTrim.absolutePath().buildNormalizedPath();
+        if (!isPathWithinRoot(absFile, wsRoot))
+        {
+            auto wsDubRoot = findDubProjectRoot(wsRoot);
+            if (hasDubManifest(wsDubRoot) && !isPathWithinAnyRoot(wsDubRoot, externalRoots))
+                return wsDubRoot;
+        }
+    }
+    auto fileDubRoot = findDubProjectRoot(absFile);
+    if (hasDubManifest(fileDubRoot) && !isPathWithinAnyRoot(fileDubRoot, externalRoots))
+        return fileDubRoot;
+    return null;
+}
+
+private int runSmart(string filePath, string compiler, string dubConfig, bool skipRegistry, string workspaceRoot = null)
 {
     import std.stdio : writeln;
     auto absFile = filePath.absolutePath().buildNormalizedPath();
-    auto projectRoot = findDubProjectRoot(absFile);
-    bool hasDub = exists(buildPath(projectRoot, "dub.json")) || exists(buildPath(projectRoot, "dub.sdl"));
+    auto projectRoot = resolveSmartRunProjectRoot(absFile, workspaceRoot, externalReadOnlyRoots());
 
-    if (hasDub)
+    if (projectRoot.length)
     {
         auto dubExe = whichExe("dub");
         if (!dubExe.length)
@@ -3397,6 +3451,13 @@ private void runBootstrap(string target, bool triggerInstall)
     string dubConfig;
     bool skipRegistry = true;
     string root;
+    bool skipExternal = false;
+    string[] extRoots;
+    if (target.length)
+    {
+        extRoots = externalReadOnlyRoots();
+        skipExternal = isPathWithinAnyRoot(target, extRoots);
+    }
 
     synchronized (g_stateMutex)
     {
@@ -3409,15 +3470,18 @@ private void runBootstrap(string target, bool triggerInstall)
         compiler = g_compiler;
         dubConfig = g_dubConfig;
         skipRegistry = g_skipRegistry;
-        if (target.length && g_autoConfigureProject)
+        if (target.length && g_autoConfigureProject && !skipExternal)
         {
             root = findDubProjectRoot(target);
-            auto k = normKey(root);
-            if (k !in g_watchedRoots)
+            if (!isPathWithinAnyRoot(root, extRoots))
             {
-                g_watchedRoots[k] = manifestStamp(root);
-                g_watchedRootPaths[k] = root;
-                doConfigure = true;
+                auto k = normKey(root);
+                if (k !in g_watchedRoots)
+                {
+                    g_watchedRoots[k] = manifestStamp(root);
+                    g_watchedRootPaths[k] = root;
+                    doConfigure = true;
+                }
             }
         }
     }
@@ -3937,6 +4001,40 @@ private int runSelfTest()
     assert(setupProject(secProj, true, false, (string) {}, setupSum));
     assert(!exists(buildPath(fakeHome, ".local", "bin", "dcd-stdlib.txt")));
 
+    // resolveSmartRunProjectRoot prefers workspace project when an external/stdlib tab is active.
+    auto appProj = buildPath(tmp, "app-proj");
+    auto appSrc = buildPath(appProj, "source");
+    mkdirRecurse(appSrc);
+    write(buildPath(appProj, "dub.json"), `{"name":"app","targetType":"executable"}`);
+    auto appFile = buildPath(appSrc, "app.d");
+    write(appFile, "void main() {}\n");
+
+    auto fakeDruntime = buildPath(tmp, "fake-druntime");
+    auto fakeDruntimeCore = buildPath(fakeDruntime, "import", "core");
+    mkdirRecurse(fakeDruntimeCore);
+    write(buildPath(fakeDruntime, "dub.sdl"), `name "druntime"`);
+    auto druntimeFile = buildPath(fakeDruntimeCore, "time.d");
+    write(druntimeFile, "module core.time;\n");
+
+    auto depProj = buildPath(tmp, "dep-proj");
+    auto depSrc = buildPath(depProj, "source");
+    mkdirRecurse(depSrc);
+    write(buildPath(depProj, "dub.json"), `{"name":"dep","targetType":"library"}`);
+    auto depFile = buildPath(depSrc, "dep.d");
+    write(depFile, "module dep;\n");
+
+    auto standaloneDir = makeTempDir("winc-dlang-standalone-");
+    scope (exit)
+        rmdirQuiet(standaloneDir);
+    auto standaloneFile = buildPath(standaloneDir, "standalone.d");
+    write(standaloneFile, "void main() {}\n");
+
+    assert(resolveSmartRunProjectRoot(druntimeFile, appProj, [fakeDruntime]) == buildNormalizedPath(appProj));
+    assert(resolveSmartRunProjectRoot(depFile, appProj, [fakeDruntime]) == buildNormalizedPath(appProj));
+    assert(resolveSmartRunProjectRoot(appFile, appProj, [fakeDruntime]) == buildNormalizedPath(appProj));
+    assert(resolveSmartRunProjectRoot(druntimeFile, "", [fakeDruntime]) is null);
+    assert(resolveSmartRunProjectRoot(standaloneFile, "", [fakeDruntime]) is null);
+
     // Verify embedded Windows LSP proxy source compiles cleanly.
     verifyWindowsProxyCompiles();
 
@@ -4051,7 +4149,7 @@ int main(string[] args)
         case "self-test":
             return runSelfTest();
         case "run":
-            return runSmart(target, compiler, dubConfig, skipRegistry);
+            return runSmart(target, compiler, dubConfig, skipRegistry, environment.get("DLANG_PROJECT_ROOT", ""));
         case "dub":
             if (dubSubcmd != "build" && dubSubcmd != "test" && dubSubcmd != "run" && dubSubcmd != "clean")
                 throw new Exception("Unsupported --dub subcommand: " ~ dubSubcmd);
